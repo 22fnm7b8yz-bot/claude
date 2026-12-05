@@ -1,6 +1,6 @@
 // ImmoScout24 – über die Such-Schnittstelle, die auch die ImmoScout24-App nutzt.
 // Liefert JSON mit Titel, Preis, Fläche, Zimmern, Adresse, Bild und Koordinaten.
-import { parseNumber, parseGermanDate, clean } from './common.js';
+import { parseNumber, parseGermanDate, clean, etagenOf } from './common.js';
 
 export const id = 'immoscout';
 export const name = 'ImmoScout24';
@@ -34,6 +34,8 @@ export function buildUrl(c, geo, page = 1) {
     numberofrooms: range(c.zimmerMin, c.zimmerMax),
   };
   for (const [k, v] of Object.entries(filters)) if (v) p.set(k, v);
+  const typen = etagenOf(c).map((e) => e.is24).join(',');
+  if (typen) p.set('apartmenttypes', typen);
   return `${API}?${p}`;
 }
 
@@ -44,6 +46,8 @@ export function webSearchUrl(c, geo) {
   if (c.preisMin || c.preisMax) p.set('price', range(c.preisMin, c.preisMax));
   if (c.flaecheMin || c.flaecheMax) p.set('livingspace', range(c.flaecheMin, c.flaecheMax));
   if (c.zimmerMin || c.zimmerMax) p.set('numberofrooms', range(c.zimmerMin, c.zimmerMax));
+  const typen = etagenOf(c).map((e) => e.is24).join(',');
+  if (typen) p.set('apartmenttypes', typen);
   return `https://www.immobilienscout24.de/Suche/radius/${typ}?${p}`;
 }
 
