@@ -109,3 +109,10 @@ dialog::backdrop { background: rgb(0 0 0 / 0.4); }
 dialog input { margin: 4px 0 12px; }
 /* OK steht im HTML zuerst (Enter = OK), wird aber rechts angezeigt */
 dialog .btns { flex-direction: row-reverse; justify-content: flex-start; }
+
+/* Etagentyp als antippbare Chips */
+.etagen { gap: 6px !important; }
+.chip input { position: absolute; opacity: 0; pointer-events: none; }
+.chip span { display: inline-block; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; font-size: 0.9em; }
+.chip input:checked + span { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }

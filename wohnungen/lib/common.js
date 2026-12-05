@@ -142,6 +142,25 @@ export function decodeEntities(s) {
     .replace(/&nbsp;/g, ' ').replace(/&deg;/g, '°').replace(/&amp;/g, '&');
 }
 
+/** Etagentypen (nur bei Wohnungen) und wie die Portale sie nennen */
+export const ETAGEN = [
+  { key: 'etage', label: 'Etagenwohnung', is24: 'apartment', ka: 'etagenwohnung' },
+  { key: 'erdgeschoss', label: 'Erdgeschoss', is24: 'groundfloor', ka: 'erdgeschosswohnung' },
+  { key: 'hochparterre', label: 'Hochparterre', is24: 'raisedgroundfloor', ka: 'hochparterre' },
+  { key: 'dachgeschoss', label: 'Dachgeschoss', is24: 'roofstorey', ka: 'dachgeschosswohnung' },
+  { key: 'maisonette', label: 'Maisonette', is24: 'maisonette', ka: 'maisonette' },
+  { key: 'penthouse', label: 'Penthouse', is24: 'penthouse', ka: 'penthouse' },
+  { key: 'loft', label: 'Loft', is24: 'loft', ka: 'loft' },
+  { key: 'terrasse', label: 'Terrassenwohnung', is24: 'terracedflat', ka: 'terrassenwohnung' },
+  { key: 'souterrain', label: 'Souterrain', is24: 'halfbasement', ka: 'souterrain' },
+  { key: 'andere', label: 'Sonstige', is24: 'other', ka: 'andere' },
+];
+
+/** Gewählte Etagentypen als Einträge aus ETAGEN (leer = alle) */
+export function etagenOf(c) {
+  return c.objekt === 'wohnung' ? ETAGEN.filter((e) => (c.etage || []).includes(e.key)) : [];
+}
+
 /** Kriterien aus Query-Parametern lesen (Server) bzw. Formular (Browser) */
 export function readCriteria(get) {
   const num = (k) => {
@@ -165,6 +184,7 @@ export function readCriteria(get) {
     ohne: clean(get('ohne')),
     nurPrivat: get('nurPrivat') === '1' || get('nurPrivat') === 'true',
     tausch: get('tausch') === '1' || get('tausch') === 'true',
+    etage: (get('etage') || '').split(',').filter((k) => ETAGEN.some((e) => e.key === k)),
     seiten: Math.min(Math.max(num('seiten') || 2, 1), 5),
   };
 }

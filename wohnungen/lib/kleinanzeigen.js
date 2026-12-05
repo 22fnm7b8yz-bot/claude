@@ -1,7 +1,7 @@
 // Kleinanzeigen – liest die Trefferliste der Webseite. Die Seite enthält die Anzeigen
 // als eingebettete Daten (astro-island "props"); falls sich das ändert, werden
 // stattdessen die sichtbaren Anzeigen-Karten ausgewertet.
-import { parseNumber, parseGermanDate, clean, decodeEntities } from './common.js';
+import { parseNumber, parseGermanDate, clean, decodeEntities, etagenOf } from './common.js';
 
 export const id = 'kleinanzeigen';
 export const name = 'Kleinanzeigen';
@@ -45,6 +45,8 @@ export function buildUrl(c, locationId, page = 1) {
   let tail = `c${k.cat}l${locationId}r${radiusStep(c.radius)}`;
   if (c.flaecheMin || c.flaecheMax) tail += `+${k.attr}.qm_d:${c.flaecheMin ? fmt(c.flaecheMin) : ''},${c.flaecheMax ? fmt(c.flaecheMax) : ''}`;
   if (c.zimmerMin || c.zimmerMax) tail += `+${k.attr}.zimmer_d:${c.zimmerMin ? fmt(c.zimmerMin) : ''},${c.zimmerMax ? fmt(c.zimmerMax) : ''}`;
+  const typen = etagenOf(c).map((e) => e.ka).join(',');
+  if (typen) tail += `+${k.attr}.wohnungstyp_s:${typen}`;
   parts.push(tail);
   return `${BASE}/${parts.join('/')}`;
 }

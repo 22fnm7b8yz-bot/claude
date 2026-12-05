@@ -129,6 +129,20 @@ test('ImmoScout24: Such-URL enthält Typ, Umkreis und Filter', () => {
   assert.match(immoscout.webSearchUrl(c, { lat: 51.34, lon: 12.37 }), /Suche\/radius\/haus-kaufen\?/);
 });
 
+test('Etagentyp: wird gelesen und an beide Portale übergeben, bei Häusern ignoriert', () => {
+  const c = crit({ etage: 'dachgeschoss,penthouse,quatsch' });
+  assert.deepEqual(c.etage, ['dachgeschoss', 'penthouse']);
+  const geo = { lat: 51.34, lon: 12.37 };
+  assert.equal(new URL(immoscout.buildUrl(c, geo)).searchParams.get('apartmenttypes'), 'roofstorey,penthouse');
+  assert.match(immoscout.webSearchUrl(c, geo), /apartmenttypes=roofstorey%2Cpenthouse/);
+  assert.equal(kleinanzeigen.buildUrl(c, 4233),
+    'https://www.kleinanzeigen.de/s-wohnung-mieten/x/c203l4233r10+wohnung_mieten.wohnungstyp_s:dachgeschosswohnung,penthouse');
+  const haus = crit({ objekt: 'haus', etage: 'dachgeschoss' });
+  assert.equal(new URL(immoscout.buildUrl(haus, geo)).searchParams.get('apartmenttypes'), null);
+  assert.doesNotMatch(kleinanzeigen.buildUrl(haus, 4233), /wohnungstyp/);
+  assert.deepEqual(crit().etage, []);
+});
+
 // ---------- Kleinanzeigen ----------
 const wrap = (v) => {
   if (Array.isArray(v)) return [1, v.map(wrap)];

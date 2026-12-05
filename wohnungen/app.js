@@ -1,5 +1,5 @@
 // Oberfläche der Wohnungssuche: Formular, Trefferliste, Merkliste, gespeicherte Suchen.
-import { applyFilters, sortListings, pricePerSqm } from './lib/common.js';
+import { applyFilters, sortListings, pricePerSqm, ETAGEN } from './lib/common.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -47,6 +47,8 @@ function formQuery() {
   }
   const quellen = fd.getAll('quelle');
   if (quellen.length) q.set('quellen', quellen.join(','));
+  const etagen = fd.getAll('etage');
+  if (etagen.length && fd.get('objekt') === 'wohnung') q.set('etage', etagen.join(','));
   return q;
 }
 
@@ -62,12 +64,25 @@ function fillForm(q) {
   }
   const quellen = (q.get('quellen') || Object.keys(SOURCE_NAMES).join(',')).split(',');
   form.querySelectorAll('input[name=quelle]').forEach((cb) => { cb.checked = quellen.includes(cb.value); });
+  const etagen = (q.get('etage') || '').split(',');
+  form.querySelectorAll('input[name=etage]').forEach((cb) => { cb.checked = etagen.includes(cb.value); });
+  toggleEtagen();
+}
+
+// Etagentyp gibt es nur bei Wohnungen
+function toggleEtagen() {
+  $('#etagen').hidden = form.elements.objekt.value !== 'wohnung';
 }
 
 // Suchschlüssel ohne Feinfilter: daran hängen "gesehen"-Markierungen
 function searchKey(q) {
   return ['ort', 'radius', 'angebot', 'objekt'].map((k) => (q.get(k) || '').toLowerCase()).join('|');
 }
+
+$('#etagen').innerHTML = '<span class="muted">Etagentyp:</span>' + ETAGEN
+  .map((e) => `<label class="chip"><input type="checkbox" name="etage" value="${e.key}"><span>${e.label}</span></label>`).join('')
+  + '<span class="muted small">(nichts gewählt = alle)</span>';
+form.addEventListener('change', (e) => { if (e.target.name === 'objekt') toggleEtagen(); });
 
 $('#quellen').innerHTML = '<span class="muted">Portale:</span>' + Object.entries(SOURCE_NAMES)
   .map(([id, name]) => `<label><input type="checkbox" name="quelle" value="${id}" checked> ${name}</label>`).join('');
@@ -254,6 +269,7 @@ function describe(q) {
   if (q.get('preisMin') || q.get('preisMax')) parts.push(`${q.get('preisMin') || 0}–${q.get('preisMax') || '∞'} €`);
   if (q.get('flaecheMin')) parts.push(`ab ${q.get('flaecheMin')} m²`);
   if (q.get('zimmerMin')) parts.push(`ab ${q.get('zimmerMin')} Zi.`);
+  if (q.get('etage')) parts.push(q.get('etage').split(',').map((k) => ETAGEN.find((e) => e.key === k)?.label).filter(Boolean).join(', '));
   return parts.join(' · ');
 }
 
