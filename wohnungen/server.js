@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+// Wohnungssuche – kleiner Server ohne Abhängigkeiten (Node 18+).
+// Fragt die Portale ab (Browser dürfen das wegen CORS nicht direkt) und liefert die Oberfläche aus.
+//
+//   node wohnungen/server.js            → http://localhost:8090
+//   PORT=3000 node wohnungen/server.js
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { readCriteria, applyFilters, mergeDuplicates, sortListings } from './lib/common.js';
+import { geocode } from './lib/geo.js';
+import * as immoscout from './lib/immoscout.js';
+import * as kleinanzeigen from './lib/kleinanzeigen.js';
+
+export const SOURCES = { [immoscout.id]: immoscout, [kleinanzeigen.id]: kleinanzeigen };
+
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const STATIC = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/index.html': ['index.html', 'text/html; charset=utf-8'],
+  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/icon.svg': ['icon.svg', 'image/svg+xml'],
+  '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
+  '/lib/common.js': ['lib/common.js', 'text/javascript; charset=utf-8'],
+};
+
+const CACHE_MS = 5 * 60e3;
+const TIMEOUT_MS = 25e3;
+const cache = new Map();
+
+/** Alle gewählten Portale parallel abfragen; ein Fehler bei einem Portal stoppt die anderen nicht */
+export async function runSearch(c, sourceIds, { fetch = globalThis.fetch, geocoder = geocode } = {}) {
+  if (!c.ort) throw Object.assign(new Error('Bitte einen Ort oder eine PLZ eingeben.'), { status: 400 });
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const geo = await geocoder(c.ort, { fetch, signal });
+  if (!geo) throw Object.assign(new Error(`Ort „${c.ort}“ wurde nicht gefunden.`), { status: 404 });
+
+  const ids = sourceIds.filter((s) => SOURCES[s]);
+  const results = await Promise.all(ids.map(async (sid) => {
+    const src = SOURCES[sid];
+    const started = Date.now();
+    try {
+      const r = await src.search(c, geo, { fetch, signal });
+      return { id: sid, name: src.name, ok: true, count: r.listings.length, total: r.total, url: r.url, ms: Date.now() - started, listings: r.listings };
+    } catch (e) {
+      const msg = e.name === 'TimeoutError' ? 'Zeitüberschreitung' : e.message;
+      console.warn(`[${sid}] ${msg}`);
+      return { id: sid, name: src.name, ok: false, error: msg, count: 0, ms: Date.now() - started, listings: [] };
+    }
+  }));
+
+  const merged = mergeDuplicates(results.flatMap((r) => r.listings));
+  const listings = sortListings(applyFilters(merged, c), 'neu');
+  return {
+    criteria: c,
+    location: { label: geo.label, lat: geo.lat, lon: geo.lon, city: geo.city },
+    sources: results.map(({ listings: _, ...r }) => r),
+    listings,
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
+function send(res, status, body, type = 'application/json; charset=utf-8') {
+  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+
+export function createServer() {
+  return http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    try {
+      if (url.pathname === '/api/search') {
+        const c = readCriteria((k) => url.searchParams.get(k));
+        const sources = (url.searchParams.get('quellen') || Object.keys(SOURCES).join(',')).split(',');
+        const key = JSON.stringify([c, sources.sort()]);
+        const hit = cache.get(key);
+        if (hit && Date.now() - hit.at < CACHE_MS && url.searchParams.get('frisch') !== '1') return send(res, 200, hit.data);
+        const data = await runSearch(c, sources);
+        if (data.sources.some((s) => s.ok)) cache.set(key, { at: Date.now(), data });
+        return send(res, 200, data);
+      }
+      if (url.pathname === '/api/quellen') {
+        return send(res, 200, Object.values(SOURCES).map((s) => ({ id: s.id, name: s.name })));
+      }
+      const file = STATIC[url.pathname];
+      if (file) return send(res, 200, await readFile(path.join(DIR, file[0])), file[1]);
+      send(res, 404, { error: 'Nicht gefunden' });
+    } catch (e) {
+      send(res, e.status || 500, { error: e.message || 'Fehler' });
+    }
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const port = +process.env.PORT || 8090;
+  const host = process.env.HOST || '127.0.0.1';
+  createServer().listen(port, host, () => {
+    console.log(`Wohnungssuche läuft: http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
+  });
+}

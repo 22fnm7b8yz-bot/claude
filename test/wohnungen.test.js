@@ -1,0 +1,238 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  parseNumber, parseGermanDate, applyFilters, sortListings, mergeDuplicates, pricePerSqm, readCriteria,
+} from '../wohnungen/lib/common.js';
+import * as immoscout from '../wohnungen/lib/immoscout.js';
+import * as kleinanzeigen from '../wohnungen/lib/kleinanzeigen.js';
+import { parseNominatim } from '../wohnungen/lib/geo.js';
+import { runSearch } from '../wohnungen/server.js';
+
+const NOW = new Date('2026-12-05T12:00:00');
+const crit = (o = {}) => readCriteria((k) => ({ ort: 'Leipzig', ...o })[k]);
+
+// ---------- Hilfsfunktionen ----------
+test('parseNumber liest deutsche Zahlen', () => {
+  assert.equal(parseNumber('1.827 €'), 1827);
+  assert.equal(parseNumber('1.250.000 €'), 1250000);
+  assert.equal(parseNumber('67,66 m²'), 67.66);
+  assert.equal(parseNumber('6,5 Zi.'), 6.5);
+  assert.equal(parseNumber('1.500 € VB'), 1500);
+  assert.equal(parseNumber(' VB'), null);
+  assert.equal(parseNumber(null), null);
+  assert.equal(parseNumber('3.5'), 3.5);
+});
+
+test('parseGermanDate versteht beide Portale', () => {
+  assert.equal(new Date(parseGermanDate('Heute, 10:30', NOW)).getHours(), 10);
+  const y = new Date(parseGermanDate('Gestern, 18:30', NOW));
+  assert.equal(y.getDate(), 4);
+  assert.equal(y.getHours(), 18);
+  assert.equal(new Date(parseGermanDate('24.11.2026', NOW)).getMonth(), 10);
+  assert.equal(new Date(parseGermanDate('vor 24 Minuten', NOW)).getTime(), NOW.getTime() - 24 * 60e3);
+  assert.equal(new Date(parseGermanDate('vor einem Tag', NOW)).getTime(), NOW.getTime() - 864e5);
+  assert.equal(new Date(parseGermanDate('vor 2 Monaten', NOW)).getTime(), NOW.getTime() - 2 * 2592e6);
+  assert.equal(parseGermanDate('irgendwann', NOW), null);
+});
+
+test('readCriteria setzt Grenzen und Standardwerte', () => {
+  const c = crit({ radius: '999', preisMax: '1.200', angebot: 'xyz', seiten: '10' });
+  assert.equal(c.radius, 200);
+  assert.equal(c.preisMax, 1200);
+  assert.equal(c.angebot, 'miete');
+  assert.equal(c.objekt, 'wohnung');
+  assert.equal(c.seiten, 5);
+  assert.equal(c.tausch, false);
+});
+
+const L = (o) => ({ id: Math.random().toString(), source: 'immoscout', title: 'Wohnung', address: '04109 Leipzig', ...o });
+
+test('applyFilters filtert Preis, Fläche, Zimmer, Wörter und Tauschwohnungen', () => {
+  const list = [
+    L({ title: 'A Balkon', price: 500, area: 50, rooms: 2 }),
+    L({ title: 'B', price: 900, area: 80, rooms: 3 }),
+    L({ title: 'C ohne Preis', price: null, area: 60, rooms: 2 }),
+    L({ title: 'Tauschwohnung: D', price: 400, area: 70, rooms: 3 }),
+    L({ title: 'E möbliert', price: 600, area: 55, rooms: 2, private: true }),
+  ];
+  const t = (c) => applyFilters(list, c).map((l) => l.title[0]);
+  assert.deepEqual(t({ preisMax: 700 }), ['A', 'C', 'E']);
+  assert.deepEqual(t({ flaecheMin: 60, tausch: true }), ['B', 'C', 'T']);
+  assert.deepEqual(t({ zimmerMin: 3 }), ['B']);
+  assert.deepEqual(t({ stichwort: 'balkon' }), ['A']);
+  assert.deepEqual(t({ ohne: 'möbliert, preis' }), ['A', 'B']);
+  assert.deepEqual(t({ nurPrivat: true }), ['E']);
+});
+
+test('sortListings und pricePerSqm', () => {
+  const list = [L({ price: 1000, area: 50, published: '2026-12-01' }), L({ price: 600, area: 60, published: '2026-12-04' }), L({ price: null })];
+  assert.deepEqual(sortListings(list, 'preis').map((l) => l.price), [600, 1000, null]);
+  assert.deepEqual(sortListings(list, 'neu').map((l) => l.price), [600, 1000, null]);
+  assert.deepEqual(sortListings(list, 'qmpreis').map(pricePerSqm), [10, 20, null]);
+});
+
+test('mergeDuplicates fasst dasselbe Angebot verschiedener Portale zusammen', () => {
+  const a = L({ source: 'immoscout', price: 650, area: 71, rooms: 3, url: 'is' });
+  const b = L({ source: 'kleinanzeigen', price: 650, area: 71.2, rooms: 3, address: '04109 Leipzig Zentrum', url: 'ka' });
+  const c = L({ source: 'kleinanzeigen', price: 650, area: 90, rooms: 3 });
+  const out = mergeDuplicates([a, b, c]);
+  assert.equal(out.length, 2);
+  assert.deepEqual(out[0].alsoOn, [{ source: 'kleinanzeigen', url: 'ka' }]);
+});
+
+// ---------- ImmoScout24 ----------
+const IS24_JSON = {
+  totalResults: 1171, numberOfPages: 24,
+  resultListItems: [
+    { type: 'EXPOSE_RESULT', item: {
+      id: '171728167', title: 'Obergeschosswohnung mit Balkon 2- Zimmer', isPrivate: false, published: 'vor 2 Stunden',
+      titlePicture: { full: 'https://pictures.example/a.jpg' },
+      address: { line: 'Musterstraße 1, 04109 Leipzig, Zentrum', lat: 51.34, lon: 12.37 },
+      attributes: [{ label: '', value: '903 €' }, { label: '', value: '43 m²' }, { label: '', value: '2 Zi.' }],
+      energyEfficiencyClass: 'C',
+    } },
+    { type: 'EXPOSE_RESULT', item: {
+      id: '2', title: 'Privat', isPrivate: true, published: 'vor einem Tag',
+      pictures: [{ urlScaleAndCrop: 'https://pictures.example/b/%WIDTH%x%HEIGHT%/x.jpg' }],
+      address: { line: '04177 Leipzig' }, attributes: [{ value: '1.250.000 €' }, { value: '120,5 m²' }, { value: '4,5 Zi.' }],
+    } },
+    { type: 'ADVERTISEMENT', item: {} },
+  ],
+};
+
+test('ImmoScout24: Antwort wird in Treffer umgewandelt', () => {
+  const { listings, total, pages } = immoscout.parse(IS24_JSON, crit(), NOW);
+  assert.equal(total, 1171);
+  assert.equal(pages, 24);
+  assert.equal(listings.length, 2);
+  const [a, b] = listings;
+  assert.equal(a.id, 'immoscout:171728167');
+  assert.equal(a.url, 'https://www.immobilienscout24.de/expose/171728167');
+  assert.deepEqual([a.price, a.area, a.rooms], [903, 43, 2]);
+  assert.equal(a.lat, 51.34);
+  assert.equal(a.image, 'https://pictures.example/a.jpg');
+  assert.deepEqual(a.tags, ['Energie C']);
+  assert.deepEqual([b.price, b.area, b.rooms, b.private], [1250000, 120.5, 4.5, true]);
+  assert.equal(b.image, 'https://pictures.example/b/640x480/x.jpg');
+  assert.equal(new Date(b.published).getTime(), NOW.getTime() - 864e5);
+});
+
+test('ImmoScout24: Such-URL enthält Typ, Umkreis und Filter', () => {
+  const c = crit({ angebot: 'kauf', objekt: 'haus', radius: '20', preisMax: '500000', flaecheMin: '100', zimmerMin: '4' });
+  const u = new URL(immoscout.buildUrl(c, { lat: 51.3406321, lon: 12.3747329 }, 2));
+  assert.equal(u.searchParams.get('realestatetype'), 'housebuy');
+  assert.equal(u.searchParams.get('geocoordinates'), '51.34063;12.37473;20');
+  assert.equal(u.searchParams.get('price'), '-500000');
+  assert.equal(u.searchParams.get('livingspace'), '100-');
+  assert.equal(u.searchParams.get('numberofrooms'), '4-');
+  assert.equal(u.searchParams.get('pagenumber'), '2');
+  assert.match(immoscout.webSearchUrl(c, { lat: 51.34, lon: 12.37 }), /Suche\/radius\/haus-kaufen\?/);
+});
+
+// ---------- Kleinanzeigen ----------
+const wrap = (v) => {
+  if (Array.isArray(v)) return [1, v.map(wrap)];
+  if (v && typeof v === 'object') return [0, Object.fromEntries(Object.entries(v).map(([k, x]) => [k, wrap(x)]))];
+  return [0, v];
+};
+const KA_ADS = [
+  { organicAdPreview: { id: 3414017327, title: 'Helle 2-Zimmer-Wohnung mit Balkon', description: 'Schöne Wohnung …', seoLink: '/s-anzeige/helle-2-zimmer/3414017327-203-3498',
+    price: '1.827 €', posterType: 'COMMERCIAL', company: { name: 'Muster Immobilien GmbH' }, sortingDate: 'Heute, 10:30',
+    locationName: '10785', parentLocationName: 'Tiergarten', attributes: ['67,66 m²', '2 Zi.'], topAd: true,
+    imageList: [{ xLargeUrl: 'https://img.example/1.jpg' }] } },
+  { organicAdPreview: { id: 3590510962, title: 'Altbau "Pankow" & Garten', description: '', seoLink: '/s-anzeige/altbau/3590510962-203-3469',
+    price: '1.500 € VB', posterType: 'PRIVATE', sortingDate: '24.11.2026', locationName: '13156', parentLocationName: 'Pankow',
+    attributes: ['92 m²', '3 Zi.'], imageList: [] } },
+];
+const attr = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+const KA_HTML = `<html><span id="srp-breadcrumb-summary">1 - 25 von 1.151 Ergebnissen in Berlin</span>
+  <astro-island uid="x" props="${attr(JSON.stringify({ resultAds: wrap(KA_ADS), itemListName: [0, 'x'] }))}"></astro-island></html>`;
+
+const KA_CARDS = `<ul><li><article class="flex" data-adid="111" data-href="/s-anzeige/haus/111-208-1"><div>
+  <img class="z" src="https://img.kleinanzeigen.de/api/v1/prod-ads/images/aa/1?rule=$_59.AUTO" alt="x"></div>
+  <div><span>81827 Trudering</span></div><h3><a href="/s-anzeige/haus/111-208-1">Reihenhaus &amp; Garten</a></h3>
+  <p>Beschreibung ...</p><p class="font-strong">156,14 m² · 5 Zi.</p><div><p>890.000 €</p></div>
+  <div>Gestern, 20:30</div><p><span>Von Privat</span></p></article></li></ul>`;
+
+test('Kleinanzeigen: eingebettete Daten werden gelesen', () => {
+  const { listings, total } = kleinanzeigen.parse(KA_HTML, crit(), NOW);
+  assert.equal(total, 1151);
+  assert.equal(listings.length, 2);
+  const [a, b] = listings;
+  assert.equal(a.id, 'kleinanzeigen:3414017327');
+  assert.equal(a.url, 'https://www.kleinanzeigen.de/s-anzeige/helle-2-zimmer/3414017327-203-3498');
+  assert.deepEqual([a.price, a.area, a.rooms], [1827, 67.66, 2]);
+  assert.equal(a.address, '10785 Tiergarten');
+  assert.equal(a.provider, 'Muster Immobilien GmbH');
+  assert.equal(a.image, 'https://img.example/1.jpg');
+  assert.deepEqual(a.tags, ['TOP']);
+  assert.equal(new Date(a.published).getHours(), 10);
+  assert.equal(b.title, 'Altbau "Pankow" & Garten');
+  assert.deepEqual([b.price, b.private, b.image], [1500, true, null]);
+  assert.deepEqual(b.tags, ['VB']);
+});
+
+test('Kleinanzeigen: Fallback über Anzeigen-Karten', () => {
+  const { listings } = kleinanzeigen.parse(KA_CARDS, crit(), NOW);
+  assert.equal(listings.length, 1);
+  const [a] = listings;
+  assert.equal(a.title, 'Reihenhaus & Garten');
+  assert.deepEqual([a.price, a.area, a.rooms, a.private], [890000, 156.14, 5, true]);
+  assert.equal(a.address, '81827 Trudering');
+  assert.equal(a.url, 'https://www.kleinanzeigen.de/s-anzeige/haus/111-208-1');
+  assert.equal(new Date(a.published).getDate(), 4);
+});
+
+test('Kleinanzeigen: Ort-ID und Such-URL', () => {
+  assert.deepEqual(kleinanzeigen.pickLocation({ _0: 'Deutschland', _6411: 'München - Bayern', _26413: 'Neuhausen' }), { id: 6411, name: 'München - Bayern' });
+  assert.equal(kleinanzeigen.pickLocation({ _0: 'Deutschland' }), null);
+  const plzPage = '<span id="srp-breadcrumb-summary" class="x">1 - 25 von 5.377 Mietwohnungen in 10115 Mitte und Umgebung</span>';
+  assert.equal(kleinanzeigen.parse(plzPage, crit()).total, 5377);
+  assert.equal(kleinanzeigen.radiusStep(12), 20);
+  assert.equal(kleinanzeigen.radiusStep(500), 200);
+  assert.equal(kleinanzeigen.buildUrl(crit({ preisMax: '900', zimmerMin: '2' }), 4233, 1),
+    'https://www.kleinanzeigen.de/s-wohnung-mieten/x/preis::900/c203l4233r10+wohnung_mieten.zimmer_d:2,');
+  assert.equal(kleinanzeigen.buildUrl(crit({ angebot: 'kauf', objekt: 'haus', radius: '20', preisMin: '300000', flaecheMin: '107.5' }), 6411, 3),
+    'https://www.kleinanzeigen.de/s-haus-kaufen/x/preis:300000:/seite:3/c208l6411r20+haus_kaufen.qm_d:107.50,');
+});
+
+test('Nominatim-Antwort wird gelesen', () => {
+  const g = parseNominatim([{ lat: '51.34', lon: '12.37', display_name: 'Leipzig, Sachsen', address: { city: 'Leipzig', postcode: '04109' } }]);
+  assert.deepEqual(g, { lat: 51.34, lon: 12.37, city: 'Leipzig', plz: '04109', label: 'Leipzig, Sachsen' });
+  assert.equal(parseNominatim([]), null);
+});
+
+// ---------- Gesamtsuche mit simulierten Portalen ----------
+function fakeFetch(routes) {
+  return async (url) => {
+    const hit = routes.find(([re]) => re.test(url));
+    if (!hit) return { ok: false, status: 404 };
+    const body = hit[1];
+    if (body instanceof Error) throw body;
+    return { ok: true, status: 200, json: async () => body, text: async () => body };
+  };
+}
+const geocoder = async () => ({ lat: 51.34, lon: 12.37, city: 'Leipzig', plz: '', label: 'Leipzig' });
+
+test('runSearch kombiniert Portale, filtert und meldet Fehler einzeln', async () => {
+  const fetch = fakeFetch([
+    [/api\.mobile\.immobilienscout24/, { ...IS24_JSON, numberOfPages: 1 }],
+    [/s-ort-empfehlungen/, { _0: 'Deutschland', _4233: 'Leipzig' }],
+    [/kleinanzeigen\.de\/s-wohnung/, KA_HTML],
+  ]);
+  const r = await runSearch(crit({ preisMax: '2000' }), ['immoscout', 'kleinanzeigen', 'unbekannt'], { fetch, geocoder });
+  assert.deepEqual(r.sources.map((s) => [s.id, s.ok, s.count]), [['immoscout', true, 2], ['kleinanzeigen', true, 2]]);
+  assert.equal(r.listings.length, 3); // 1,25 Mio.-Angebot fällt durch Preis bis 2.000 €
+  assert.equal(r.listings[0].id, 'kleinanzeigen:3414017327'); // neuestes zuerst
+
+  const broken = fakeFetch([[/immobilienscout24/, new Error('Netzwerk weg')], [/s-ort-empfehlungen/, { _4233: 'Leipzig' }], [/kleinanzeigen/, KA_HTML]]);
+  const r2 = await runSearch(crit(), ['immoscout', 'kleinanzeigen'], { fetch: broken, geocoder });
+  assert.equal(r2.sources[0].ok, false);
+  assert.equal(r2.sources[0].error, 'Netzwerk weg');
+  assert.equal(r2.listings.length, 2);
+});
+
+test('runSearch ohne Ort bzw. mit unbekanntem Ort', async () => {
+  await assert.rejects(runSearch(crit({ ort: '' }), ['immoscout'], { geocoder }), /Ort oder eine PLZ/);
+  await assert.rejects(runSearch(crit({ ort: 'Xyzabc' }), ['immoscout'], { geocoder: async () => null }), /nicht gefunden/);
+});

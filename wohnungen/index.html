@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Wohnungssuche</title>
+  <meta name="description" content="Wohnungen und Häuser zum Mieten und Kaufen von mehreren Portalen auf einen Blick">
+  <meta name="theme-color" content="#1d4ed8">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>🏠 Wohnungssuche</h1>
+    <nav class="tabs" aria-label="Bereiche">
+      <a href="#suche" data-tab="suche">Suche</a>
+      <a href="#merkliste" data-tab="merkliste">Merkliste <span id="fav-count" class="pill"></span></a>
+      <a href="#suchen" data-tab="suchen">Gespeichert</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="tab-suche">
+      <form id="form" class="card form" autocomplete="off">
+        <div class="row">
+          <label class="grow">Ort oder PLZ
+            <input name="ort" required placeholder="z. B. Leipzig, 80331, Köln-Ehrenfeld">
+          </label>
+          <label>Umkreis
+            <select name="radius">
+              <option value="2">2 km</option><option value="5">5 km</option>
+              <option value="10" selected>10 km</option><option value="20">20 km</option>
+              <option value="30">30 km</option><option value="50">50 km</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <div class="seg" role="radiogroup" aria-label="Angebot">
+            <label><input type="radio" name="angebot" value="miete" checked><span>Mieten</span></label>
+            <label><input type="radio" name="angebot" value="kauf"><span>Kaufen</span></label>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Objekt">
+            <label><input type="radio" name="objekt" value="wohnung" checked><span>Wohnung</span></label>
+            <label><input type="radio" name="objekt" value="haus"><span>Haus</span></label>
+          </div>
+        </div>
+        <div class="row">
+          <label>Preis ab €<input name="preisMin" inputmode="numeric" placeholder="beliebig"></label>
+          <label>Preis bis €<input name="preisMax" inputmode="numeric" placeholder="beliebig"></label>
+          <label>Fläche ab m²<input name="flaecheMin" inputmode="decimal" placeholder="–"></label>
+          <label>Zimmer ab<input name="zimmerMin" inputmode="decimal" placeholder="–"></label>
+        </div>
+        <details>
+          <summary>Weitere Filter &amp; Portale</summary>
+          <div class="row">
+            <label>Fläche bis m²<input name="flaecheMax" inputmode="decimal" placeholder="–"></label>
+            <label>Zimmer bis<input name="zimmerMax" inputmode="decimal" placeholder="–"></label>
+            <label class="grow">Muss enthalten<input name="stichwort" placeholder="z. B. Balkon"></label>
+            <label class="grow">Ohne Wörter<input name="ohne" placeholder="z. B. WG, möbliert"></label>
+          </div>
+          <div class="row checks">
+            <label><input type="checkbox" name="nurPrivat" value="1"> nur private Anbieter</label>
+            <label><input type="checkbox" name="tausch" value="1"> Tauschwohnungen zeigen</label>
+            <label>Seiten je Portal
+              <select name="seiten"><option>1</option><option selected>2</option><option>3</option><option>5</option></select>
+            </label>
+          </div>
+          <div class="row checks" id="quellen"></div>
+        </details>
+        <div class="row actions">
+          <button type="submit" class="primary" id="go">Suchen</button>
+          <button type="button" id="save-search">☆ Suche speichern</button>
+          <label class="auto"><input type="checkbox" id="auto"> alle 10 Min. aktualisieren &amp; bei neuen Angeboten benachrichtigen</label>
+        </div>
+      </form>
+
+      <div id="status"></div>
+      <div id="toolbar" class="toolbar" hidden>
+        <input id="filter" type="search" placeholder="Treffer durchsuchen …">
+        <select id="sort" aria-label="Sortierung">
+          <option value="neu">Neueste zuerst</option>
+          <option value="preis">Preis aufsteigend</option>
+          <option value="preis-ab">Preis absteigend</option>
+          <option value="qmpreis">€/m² aufsteigend</option>
+          <option value="flaeche">Größte Fläche</option>
+          <option value="zimmer">Meiste Zimmer</option>
+        </select>
+        <label><input type="checkbox" id="only-new"> nur neue</label>
+        <label><input type="checkbox" id="show-hidden"> ausgeblendete zeigen</label>
+      </div>
+      <div id="results" class="grid"></div>
+      <div id="more-portals"></div>
+    </section>
+
+    <section id="tab-merkliste" hidden>
+      <div id="favs" class="grid"></div>
+    </section>
+
+    <section id="tab-suchen" hidden>
+      <div id="saved"></div>
+    </section>
+  </main>
+
+  <footer class="muted small">
+    Daten von ImmoScout24 und Kleinanzeigen, live abgefragt. Alle Angaben ohne Gewähr – Details immer im Original-Inserat prüfen.
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
