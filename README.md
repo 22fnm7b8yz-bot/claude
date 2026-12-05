@@ -121,3 +121,56 @@ am Handy öffnen und *Zum Startbildschirm hinzufügen*.
 | `sport/app.js` | Oberfläche, Eintragen, Diagramme, Erinnerungen |
 | `sport/sw.js` | Offline-Cache, Hintergrund-Erinnerung, Antworten aus der Benachrichtigung |
 | `test/sport.test.js` | Tests |
+
+---
+
+# Wohnungssuche 🏠
+
+Vierte App im Ordner `wohnungen/`: **Wohnungen und Häuser zum Mieten und Kaufen** suchen. Die Daten werden
+live von den Portalen abgefragt und in einer gemeinsamen Liste angezeigt.
+
+| Portal | Wie |
+| --- | --- |
+| **ImmoScout24** | Such-Schnittstelle der ImmoScout24-App (JSON, bis 50 Treffer pro Seite, mit Koordinaten) |
+| **Kleinanzeigen** | Trefferseiten der Webseite (eingebettete Anzeigendaten, Ersatzweg über die Anzeigen-Karten) |
+| Immowelt, Ohne-Makler, WG-Gesucht | nur als Link – Immowelt blockt automatische Abfragen, die anderen laden Treffer per JavaScript |
+
+**Funktionen**
+- Ort oder PLZ mit Umkreis (2–50 km), Mieten/Kaufen, Wohnung/Haus
+- Filter: Preis von/bis, Fläche, Zimmer, Wörter, die vorkommen müssen bzw. nicht vorkommen dürfen, nur private Anbieter
+- Tauschwohnungen (bei ImmoScout24 sehr häufig) werden ausgeblendet, lassen sich aber einblenden
+- Sortieren nach neu, Preis, €/m², Fläche, Zimmer; Treffer durchsuchen
+- €/m² je Angebot, Median der Suche; deutlich günstigere Angebote werden grün markiert
+- **Doppelte Angebote** (gleiche PLZ, Preis, Fläche, Zimmer auf beiden Portalen) werden zusammengefasst („auch bei …“)
+- **„NEU“-Markierung** für Angebote, die seit der letzten Suche dazugekommen sind
+- **Merkliste** mit Notizen, Angebote ausblenden, **Suchen speichern**
+- **Automatisch aktualisieren** alle 10 Minuten mit Browser-Benachrichtigung bei neuen Angeboten (solange die Seite offen ist)
+- Suche steckt in der Adresszeile → als Lesezeichen speichern oder teilen
+
+## Starten
+
+Die Portale lassen sich nicht direkt aus dem Browser abfragen (CORS). Deshalb gehört ein kleiner Server dazu –
+ohne Abhängigkeiten, nur **Node.js 18 oder neuer** wird gebraucht:
+
+```bash
+npm run wohnungen        # startet http://localhost:8090
+```
+
+Dann <http://localhost:8090> im Browser öffnen. Im Heimnetz vom Handy aus: `HOST=0.0.0.0 npm run wohnungen` und
+`http://<IP-des-Rechners>:8090` öffnen. Über GitHub Pages läuft diese App **nicht** (dort gibt es keinen Server).
+
+Merkliste, gespeicherte Suchen und „gesehen“-Markierungen liegen nur lokal im Browser.
+
+**Hinweis:** Die App ist für die private Suche gedacht. Sie fragt pro Suche nur wenige Seiten ab und merkt sich
+Ergebnisse 5 Minuten. Portale ändern ihre Seiten gelegentlich – fällt ein Portal aus, zeigt die App das an, die
+anderen laufen weiter. Die Nutzungsbedingungen der Portale gelten weiterhin.
+
+| Datei | Inhalt |
+| --- | --- |
+| `wohnungen/server.js` | Server: Portale parallel abfragen, Ergebnisse zusammenführen, Oberfläche ausliefern |
+| `wohnungen/lib/immoscout.js` | ImmoScout24: Such-URL und Auswertung |
+| `wohnungen/lib/kleinanzeigen.js` | Kleinanzeigen: Ort-ID, Such-URL und Auswertung der Trefferseite |
+| `wohnungen/lib/geo.js` | Ort/PLZ → Koordinaten (OpenStreetMap Nominatim) |
+| `wohnungen/lib/common.js` | Zahlen/Daten lesen, Filter, Sortierung, Dubletten (Server und Browser) |
+| `wohnungen/app.js` | Oberfläche, Merkliste, gespeicherte Suchen, Benachrichtigungen |
+| `test/wohnungen.test.js` | Tests (mit simulierten Portal-Antworten) |
