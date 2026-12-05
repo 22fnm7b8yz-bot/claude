@@ -7,6 +7,7 @@ und zeigt alle Angebote in einer gemeinsamen Liste.
 
 Nach dem Start erscheint **Wohnungssuche** in der Seitenleiste von Home Assistant
 (falls nicht: in den Add-on-Einstellungen „In Seitenleiste anzeigen“ einschalten).
+Der Eintrag ist für alle Benutzer sichtbar, nicht nur für Administratoren.
 Ort oder PLZ eingeben, Mieten/Kaufen und Wohnung/Haus wählen, Filter setzen, **Suchen**.
 
 - **Merkliste**, **gespeicherte Suchen** und die **NEU-Markierung** werden im Browser des
