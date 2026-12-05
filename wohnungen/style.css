@@ -69,6 +69,7 @@ button.link { border: 0; background: none; color: var(--accent); padding: 0 4px;
 /* Treffer */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
 .grid > p { grid-column: 1 / -1; }
+.grid-note { margin: 0; }
 .item { padding: 0; overflow: hidden; display: flex; flex-direction: column; margin: 0; }
 .item.is-hidden { opacity: 0.45; }
 .thumb { position: relative; display: block; aspect-ratio: 4 / 3; background: var(--accent-soft); }

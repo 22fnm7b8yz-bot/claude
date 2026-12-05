@@ -26,7 +26,7 @@ const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem('ws.' + k)) ?? d; } catch { return d; } },
   set: (k, v) => localStorage.setItem('ws.' + k, JSON.stringify(v)),
 };
-let favs = store.get('favs', {});          // id → { listing, note, addedAt }
+let favs = {};                              // gemeinsame Merkliste vom Server: id → { listing, note, addedAt, addedBy, noteBy }
 let hidden = new Set(store.get('hidden', []));
 let saved = store.get('saved', []);         // [{ name, query, lastIds, lastRun }]
 let seen = store.get('seen', {});           // searchKey → [ids]
@@ -187,7 +187,8 @@ function card(l, median) {
         ${(l.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
         ${also}
       </div>
-      ${favs[l.id]?.note ? `<div class="note small">📝 ${esc(favs[l.id].note)}</div>` : ''}
+      ${favs[l.id]?.addedBy ? `<div class="muted small">★ gemerkt von ${esc(favs[l.id].addedBy)}</div>` : ''}
+      ${favs[l.id]?.note ? `<div class="note small">📝 ${esc(favs[l.id].note)}${favs[l.id].noteBy ? ` <span class="muted">– ${esc(favs[l.id].noteBy)}</span>` : ''}</div>` : ''}
       <div class="btns">
         <button type="button" data-act="fav" class="${fav ? 'on' : ''}">${fav ? '★ gemerkt' : '☆ merken'}</button>
         ${fav ? '<button type="button" data-act="note">📝 Notiz</button>' : ''}
@@ -231,26 +232,64 @@ document.addEventListener('click', async (e) => {
   const id = btn.closest('[data-id]').dataset.id;
   const act = btn.dataset.act;
   if (act === 'fav') {
-    if (favs[id]) delete favs[id];
-    else favs[id] = { listing: findListing(id), note: '', addedAt: new Date().toISOString() };
-    store.set('favs', favs);
+    btn.disabled = true;
+    if (favs[id]) await favApi('DELETE', id);
+    else await favApi('PUT', id, { listing: findListing(id) });
   } else if (act === 'note') {
-    const note = await ask('Notiz zu diesem Angebot (z. B. Besichtigung, Telefonnummer):', favs[id]?.note || '', 'Speichern');
+    const note = await ask('Notiz zu diesem Angebot (für alle sichtbar, z. B. Besichtigung, Telefonnummer):', favs[id]?.note || '', 'Speichern');
     if (note == null || !favs[id]) return;
-    favs[id].note = note.trim();
-    store.set('favs', favs);
+    await favApi('PUT', id, { note: note.trim() });
   } else if (act === 'hide') {
     hidden.has(id) ? hidden.delete(id) : hidden.add(id);
     store.set('hidden', [...hidden]);
-  } else if (act === 'unfav') {
-    delete favs[id];
-    store.set('favs', favs);
   }
   updateFavCount();
   if (currentTab() === 'merkliste') renderFavs(); else render();
 });
 
-// ---------- Merkliste ----------
+// ---------- Gemeinsame Merkliste (liegt auf dem Server) ----------
+async function favApi(method, id, body) {
+  try {
+    const res = await fetch(id ? `api/merkliste/${encodeURIComponent(id)}` : 'api/merkliste', {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    favs = data.items;
+    return true;
+  } catch (e) {
+    await ask(`Merkliste konnte nicht gespeichert werden: ${e.message}`);
+    return false;
+  }
+}
+
+async function loadFavs() {
+  try {
+    const res = await fetch('api/merkliste');
+    if (!res.ok) return;
+    favs = (await res.json()).items;
+    await migrateLocalFavs();
+    updateFavCount();
+    if (currentTab() === 'merkliste') renderFavs(); else if (state.data) render();
+  } catch { /* Server kurz nicht erreichbar – beim nächsten Mal */ }
+}
+
+// Früher lag die Merkliste im Browser: einmalig auf den Server übertragen
+async function migrateLocalFavs() {
+  const local = store.get('favs', null);
+  if (!local) return;
+  for (const [id, f] of Object.entries(local)) {
+    if (!favs[id] && f.listing) await favApi('PUT', id, { listing: f.listing, ...(f.note ? { note: f.note } : {}) });
+  }
+  localStorage.removeItem('ws.favs');
+}
+
+// Änderungen der anderen sehen: beim Zurückkehren zur Seite und jede Minute
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadFavs(); });
+setInterval(() => { if (!document.hidden) loadFavs(); }, 60e3);
+
 function updateFavCount() {
   const n = Object.keys(favs).length;
   $('#fav-count').textContent = n || '';
@@ -258,9 +297,9 @@ function updateFavCount() {
 
 function renderFavs() {
   const items = Object.values(favs).sort((a, b) => b.addedAt.localeCompare(a.addedAt));
-  $('#favs').innerHTML = items.length
-    ? items.map((f) => card(f.listing)).join('')
-    : '<p class="card muted">Noch nichts gemerkt. In der Suche bei einem Angebot auf „☆ merken“ tippen.</p>';
+  $('#favs').innerHTML = (items.length
+    ? '<p class="muted small grid-note">Die Merkliste ist gemeinsam – alle sehen dieselben Einträge und Notizen.</p>' + items.map((f) => card(f.listing)).join('')
+    : '<p class="card muted">Noch nichts gemerkt. In der Suche bei einem Angebot auf „☆ merken“ tippen – die Merkliste ist für alle gemeinsam.</p>');
 }
 
 // ---------- Gespeicherte Suchen ----------
@@ -363,4 +402,5 @@ const startQ = new URLSearchParams(location.search);
 fillForm(startQ);
 updateFavCount();
 showTab();
+loadFavs();
 if (startQ.get('ort')) search();

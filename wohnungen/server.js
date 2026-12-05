@@ -12,6 +12,8 @@ import { readCriteria, applyFilters, mergeDuplicates, sortListings } from './lib
 import { geocode } from './lib/geo.js';
 import * as immoscout from './lib/immoscout.js';
 import * as kleinanzeigen from './lib/kleinanzeigen.js';
+import { createMerkliste, userFrom } from './lib/merkliste.js';
+import { existsSync } from 'node:fs';
 
 export const SOURCES = { [immoscout.id]: immoscout, [kleinanzeigen.id]: kleinanzeigen };
 
@@ -25,6 +27,9 @@ const STATIC = {
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
   '/lib/common.js': ['lib/common.js', 'text/javascript; charset=utf-8'],
 };
+
+// Gemeinsame Merkliste: im Home-Assistant-Add-on unter /data (bleibt bei Updates erhalten)
+const DATA_DIR = process.env.DATA_DIR || (existsSync('/data') ? '/data' : path.join(DIR, 'data'));
 
 const CACHE_MS = 5 * 60e3;
 const TIMEOUT_MS = 25e3;
@@ -67,10 +72,35 @@ function send(res, status, body, type = 'application/json; charset=utf-8') {
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
-export function createServer() {
+async function readJson(req, limit = 100e3) {
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > limit) throw Object.assign(new Error('Anfrage zu groß'), { status: 413 });
+  }
+  try { return body ? JSON.parse(body) : {}; } catch { throw Object.assign(new Error('Ungültiges JSON'), { status: 400 }); }
+}
+
+export function createServer({ merkliste = createMerkliste(path.join(DATA_DIR, 'merkliste.json')) } = {}) {
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
+      if (url.pathname === '/api/merkliste' && req.method === 'GET') {
+        return send(res, 200, { items: await merkliste.list(), user: userFrom(req) });
+      }
+      const m = url.pathname.match(/^\/api\/merkliste\/([^/]+)$/);
+      if (m) {
+        const id = decodeURIComponent(m[1]);
+        if (req.method === 'PUT') {
+          const item = await merkliste.upsert(id, await readJson(req), userFrom(req));
+          return send(res, 200, { item, items: await merkliste.list() });
+        }
+        if (req.method === 'DELETE') {
+          await merkliste.remove(id);
+          return send(res, 200, { items: await merkliste.list() });
+        }
+        return send(res, 405, { error: 'Methode nicht erlaubt' });
+      }
       if (url.pathname === '/api/search') {
         const c = readCriteria((k) => url.searchParams.get(k));
         const sources = (url.searchParams.get('quellen') || Object.keys(SOURCES).join(',')).split(',');

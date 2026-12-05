@@ -10,8 +10,10 @@ Nach dem Start erscheint **Wohnungssuche** in der Seitenleiste von Home Assistan
 Der Eintrag ist für alle Benutzer sichtbar, nicht nur für Administratoren.
 Ort oder PLZ eingeben, Mieten/Kaufen und Wohnung/Haus wählen, Filter setzen, **Suchen**.
 
-- **Merkliste**, **gespeicherte Suchen** und die **NEU-Markierung** werden im Browser des
-  jeweiligen Geräts gespeichert (Handy und PC haben also getrennte Merklisten).
+- Die **Merkliste** ist **gemeinsam**: Sie liegt auf dem Home-Assistant-Rechner, alle Benutzer und Geräte
+  sehen dieselben Einträge und Notizen (mit Namen, wer etwas gemerkt hat). Sie bleibt bei Updates erhalten
+  und ist in Home-Assistant-Backups enthalten.
+- **Gespeicherte Suchen**, ausgeblendete Angebote und die **NEU-Markierung** gelten pro Gerät.
 - „Alle 10 Min. aktualisieren“ funktioniert, solange die Seite offen ist.
 - Funktioniert auch in der Home-Assistant-App am Handy, von unterwegs genauso wie zuhause.
 
