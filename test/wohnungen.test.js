@@ -251,3 +251,78 @@ test('runSearch ohne Ort bzw. mit unbekanntem Ort', async () => {
   await assert.rejects(runSearch(crit({ ort: '' }), ['immoscout'], { geocoder }), /Ort oder eine PLZ/);
   await assert.rejects(runSearch(crit({ ort: 'Xyzabc' }), ['immoscout'], { geocoder: async () => null }), /nicht gefunden/);
 });
+
+// ---------- Gemeinsame Merkliste ----------
+import { mkdtemp, readFile as readF } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createMerkliste, cleanListing, userFrom } from '../wohnungen/lib/merkliste.js';
+import { createServer } from '../wohnungen/server.js';
+
+const tmpFile = async () => join(await mkdtemp(join(tmpdir(), 'merkliste-')), 'sub', 'merkliste.json');
+const LISTING = { id: 'immoscout:1', source: 'immoscout', title: 'Dachgeschoss', url: 'https://www.immobilienscout24.de/expose/1', price: 900, area: 60, rooms: 2 };
+
+test('Merkliste: speichern, Notiz, löschen, bleibt nach Neustart erhalten', async () => {
+  const file = await tmpFile();
+  const m = createMerkliste(file);
+  await m.upsert('immoscout:1', { listing: LISTING }, 'Anna');
+  await m.upsert('immoscout:1', { note: '  Besichtigung Mo  ' }, 'Ben');
+  await m.upsert('kleinanzeigen:2', { listing: { ...LISTING, id: 'kleinanzeigen:2' } }, '');
+  let all = await m.list();
+  assert.equal(all['immoscout:1'].addedBy, 'Anna');
+  assert.equal(all['immoscout:1'].note, 'Besichtigung Mo');
+  assert.equal(all['immoscout:1'].noteBy, 'Ben');
+  await m.remove('kleinanzeigen:2');
+  // neue Instanz = Neustart des Servers
+  all = await createMerkliste(file).list();
+  assert.deepEqual(Object.keys(all), ['immoscout:1']);
+  assert.equal(JSON.parse(await readF(file, 'utf8')).version, 1);
+});
+
+test('Merkliste: gleichzeitige Änderungen gehen nicht verloren', async () => {
+  const m = createMerkliste(await tmpFile());
+  await Promise.all(Array.from({ length: 20 }, (_, i) => m.upsert(`immoscout:${i}`, { listing: LISTING })));
+  assert.equal(Object.keys(await m.list()).length, 20);
+});
+
+test('Merkliste: Daten werden geprüft', async () => {
+  const bad = cleanListing({ title: 'x'.repeat(999), url: 'javascript:alert(1)', image: 'http://unsicher', price: '900', tags: [1, 'a'], evil: 'x' });
+  assert.equal(bad.title.length, 300);
+  assert.equal(bad.url, null);
+  assert.equal(bad.image, null);
+  assert.equal(bad.price, null);
+  assert.equal('evil' in bad, false);
+  const m = createMerkliste(await tmpFile());
+  await assert.rejects(m.upsert('../../etc', { listing: LISTING }), /Ungültige/);
+  await assert.rejects(m.upsert('immoscout:9', { note: 'ohne Angebot' }), /fehlen/);
+});
+
+test('Merkliste: Benutzername aus Home-Assistant-Ingress, auch mit Umlauten', () => {
+  const latin1 = Buffer.from('Jürgen', 'utf8').toString('latin1');
+  assert.equal(userFrom({ headers: { 'x-remote-user-display-name': latin1 } }), 'Jürgen');
+  assert.equal(userFrom({ headers: { 'x-remote-user-name': 'anna' } }), 'anna');
+  assert.equal(userFrom({ headers: {} }), '');
+});
+
+test('Merkliste: HTTP-Schnittstelle des Servers', async () => {
+  const server = createServer({ merkliste: createMerkliste(await tmpFile()) }).listen(0);
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}/api/merkliste`;
+  try {
+    const put = await fetch(`${base}/immoscout%3A1`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Remote-User-Display-Name': 'Anna' },
+      body: JSON.stringify({ listing: LISTING }),
+    });
+    assert.equal(put.status, 200);
+    assert.equal((await put.json()).items['immoscout:1'].addedBy, 'Anna');
+    const get = await (await fetch(base, { headers: { 'X-Remote-User-Name': 'ben' } })).json();
+    assert.equal(get.user, 'ben');
+    assert.equal(Object.keys(get.items).length, 1);
+    assert.equal((await fetch(`${base}/kaputt`, { method: 'PUT', body: '{' })).status, 400);
+    assert.equal((await fetch(`${base}/immoscout%3A1`, { method: 'POST' })).status, 405);
+    const del = await (await fetch(`${base}/immoscout%3A1`, { method: 'DELETE' })).json();
+    assert.deepEqual(del.items, {});
+  } finally {
+    server.close();
+  }
+});

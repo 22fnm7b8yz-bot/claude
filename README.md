@@ -143,7 +143,7 @@ live von den Portalen abgefragt und in einer gemeinsamen Liste angezeigt.
 - €/m² je Angebot, Median der Suche; deutlich günstigere Angebote werden grün markiert
 - **Doppelte Angebote** (gleiche PLZ, Preis, Fläche, Zimmer auf beiden Portalen) werden zusammengefasst („auch bei …“)
 - **„NEU“-Markierung** für Angebote, die seit der letzten Suche dazugekommen sind
-- **Merkliste** mit Notizen, Angebote ausblenden, **Suchen speichern**
+- **Gemeinsame Merkliste** mit Notizen (für alle Benutzer und Geräte gleich, mit Namen), Angebote ausblenden, **Suchen speichern**
 - **Automatisch aktualisieren** alle 10 Minuten mit Browser-Benachrichtigung bei neuen Angeboten (solange die Seite offen ist)
 - Suche steckt in der Adresszeile → als Lesezeichen speichern oder teilen
 
@@ -159,7 +159,8 @@ npm run wohnungen        # startet http://localhost:8090
 Dann <http://localhost:8090> im Browser öffnen. Im Heimnetz vom Handy aus: `HOST=0.0.0.0 npm run wohnungen` und
 `http://<IP-des-Rechners>:8090` öffnen. Über GitHub Pages läuft diese App **nicht** (dort gibt es keinen Server).
 
-Merkliste, gespeicherte Suchen und „gesehen“-Markierungen liegen nur lokal im Browser.
+Die Merkliste liegt auf dem Server (`wohnungen/data/merkliste.json`, im Add-on unter `/data`) und ist für alle gemeinsam.
+Gespeicherte Suchen, ausgeblendete Angebote und „gesehen“-Markierungen liegen lokal im Browser.
 
 ### Als Home-Assistant-Add-on (z. B. auf dem Raspberry Pi)
 
@@ -187,6 +188,7 @@ anderen laufen weiter. Die Nutzungsbedingungen der Portale gelten weiterhin.
 | `wohnungen/lib/immoscout.js` | ImmoScout24: Such-URL und Auswertung |
 | `wohnungen/lib/kleinanzeigen.js` | Kleinanzeigen: Ort-ID, Such-URL und Auswertung der Trefferseite |
 | `wohnungen/lib/geo.js` | Ort/PLZ → Koordinaten (OpenStreetMap Nominatim) |
+| `wohnungen/lib/merkliste.js` | Gemeinsame Merkliste: Speichern als JSON-Datei, Daten prüfen |
 | `wohnungen/lib/common.js` | Zahlen/Daten lesen, Filter, Sortierung, Dubletten (Server und Browser) |
 | `wohnungen/app.js` | Oberfläche, Merkliste, gespeicherte Suchen, Benachrichtigungen |
 | `wohnungen/config.yaml`, `Dockerfile`, `DOCS.md` | Home-Assistant-Add-on (Ingress, Seitenleiste) |
