@@ -103,3 +103,9 @@ button.link { border: 0; background: none; color: var(--accent); padding: 0 4px;
   .tabs a { flex: 1; text-align: center; }
   .form label { flex: 1 1 40%; }
 }
+
+dialog { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--text); width: min(420px, 92vw); padding: 18px; }
+dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+dialog input { margin: 4px 0 12px; }
+/* OK steht im HTML zuerst (Enter = OK), wird aber rechts angezeigt */
+dialog .btns { flex-direction: row-reverse; justify-content: flex-start; }

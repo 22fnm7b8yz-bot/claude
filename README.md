@@ -161,6 +161,22 @@ Dann <http://localhost:8090> im Browser öffnen. Im Heimnetz vom Handy aus: `HOS
 
 Merkliste, gespeicherte Suchen und „gesehen“-Markierungen liegen nur lokal im Browser.
 
+### Als Home-Assistant-Add-on (z. B. auf dem Raspberry Pi)
+
+Der Ordner `wohnungen/` ist gleichzeitig ein Home-Assistant-Add-on. Die App läuft dann dauerhaft auf dem Pi und
+erscheint in der Seitenleiste von Home Assistant – auch in der Home-Assistant-App am Handy, von unterwegs.
+
+1. In Home Assistant: **Einstellungen → Add-ons → Add-on-Store**
+2. Oben rechts **⋮ → Repositories**, diese Adresse eintragen und hinzufügen:
+   `https://github.com/22fnm7b8yz-bot/claude`
+3. Seite neu laden, unten erscheint **Wohnungssuche** → **Installieren** (das Bauen dauert auf dem Pi ein paar Minuten)
+4. **Starten** und „In Seitenleiste anzeigen“ einschalten
+
+Updates: nach einer Änderung hier im Repository `version` in `wohnungen/config.yaml` erhöhen, dann bietet
+Home Assistant das Update an. Läuft auf Raspberry Pi 3/4/5 (`aarch64`, `armv7`) und PCs (`amd64`).
+Ohne Home Assistant geht es auch als normaler Container: `docker build -t wohnungssuche wohnungen/` und
+`docker run -p 8090:8090 wohnungssuche`.
+
 **Hinweis:** Die App ist für die private Suche gedacht. Sie fragt pro Suche nur wenige Seiten ab und merkt sich
 Ergebnisse 5 Minuten. Portale ändern ihre Seiten gelegentlich – fällt ein Portal aus, zeigt die App das an, die
 anderen laufen weiter. Die Nutzungsbedingungen der Portale gelten weiterhin.
@@ -173,4 +189,5 @@ anderen laufen weiter. Die Nutzungsbedingungen der Portale gelten weiterhin.
 | `wohnungen/lib/geo.js` | Ort/PLZ → Koordinaten (OpenStreetMap Nominatim) |
 | `wohnungen/lib/common.js` | Zahlen/Daten lesen, Filter, Sortierung, Dubletten (Server und Browser) |
 | `wohnungen/app.js` | Oberfläche, Merkliste, gespeicherte Suchen, Benachrichtigungen |
+| `wohnungen/config.yaml`, `Dockerfile`, `DOCS.md` | Home-Assistant-Add-on (Ingress, Seitenleiste) |
 | `test/wohnungen.test.js` | Tests (mit simulierten Portal-Antworten) |

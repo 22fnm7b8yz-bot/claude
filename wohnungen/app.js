@@ -6,6 +6,21 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const eur = (n, digits = 0) => n == null ? '' : n.toLocaleString('de-DE', { maximumFractionDigits: digits, minimumFractionDigits: digits }) + ' €';
 const num = (n) => n == null ? '' : n.toLocaleString('de-DE', { maximumFractionDigits: 2 });
 
+// Eigener Dialog statt prompt()/confirm(): die werden in eingebetteten Ansichten
+// (z. B. Home-Assistant-App) oft unterdrückt. text = null → nur Ja/Nein.
+function ask(title, text = null, ok = 'OK') {
+  return new Promise((resolve) => {
+    const d = $('#dialog');
+    d.innerHTML = `<form method="dialog"><p><b>${esc(title)}</b></p>
+      ${text != null ? `<input name="v" value="${esc(text)}">` : ''}
+      <div class="btns"><button value="ok" class="primary">${esc(ok)}</button><button value="cancel" formnovalidate>Abbrechen</button></div></form>`;
+    d.onclose = () => resolve(d.returnValue === 'ok' ? (text != null ? d.querySelector('input').value : true) : null);
+    d.returnValue = '';
+    d.showModal();
+    d.querySelector('input')?.select();
+  });
+}
+
 // ---------- Speicher (nur lokal im Browser) ----------
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem('ws.' + k)) ?? d; } catch { return d; } },
@@ -195,7 +210,7 @@ function findListing(id) {
   return state.data?.listings.find((l) => l.id === id) || favs[id]?.listing;
 }
 
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-act]');
   if (!btn) return;
   const id = btn.closest('[data-id]').dataset.id;
@@ -205,8 +220,8 @@ document.addEventListener('click', (e) => {
     else favs[id] = { listing: findListing(id), note: '', addedAt: new Date().toISOString() };
     store.set('favs', favs);
   } else if (act === 'note') {
-    const note = prompt('Notiz zu diesem Angebot (z. B. Besichtigung, Telefonnummer):', favs[id]?.note || '');
-    if (note == null) return;
+    const note = await ask('Notiz zu diesem Angebot (z. B. Besichtigung, Telefonnummer):', favs[id]?.note || '', 'Speichern');
+    if (note == null || !favs[id]) return;
     favs[id].note = note.trim();
     store.set('favs', favs);
   } else if (act === 'hide') {
@@ -242,10 +257,10 @@ function describe(q) {
   return parts.join(' · ');
 }
 
-$('#save-search').onclick = () => {
+$('#save-search').onclick = async () => {
   const q = formQuery();
-  if (!q.get('ort')) return alert('Bitte zuerst einen Ort eingeben.');
-  const name = prompt('Name für diese Suche:', describe(q));
+  if (!q.get('ort')) return ask('Bitte zuerst einen Ort eingeben.');
+  const name = (await ask('Name für diese Suche:', describe(q), 'Speichern'))?.trim();
   if (!name) return;
   saved = saved.filter((s) => s.query !== q.toString());
   saved.unshift({ name, query: q.toString(), lastRun: null, lastCount: null, lastNew: 0 });
@@ -276,14 +291,14 @@ function renderSaved() {
   }).join('') : '<p class="card muted">Noch keine Suche gespeichert. Formular ausfüllen und „☆ Suche speichern“ tippen.</p>';
 }
 
-$('#saved').addEventListener('click', (e) => {
+$('#saved').addEventListener('click', async (e) => {
   const run = e.target.closest('[data-run]');
   const del = e.target.closest('[data-del]');
   if (run) {
     fillForm(new URLSearchParams(saved[+run.dataset.run].query));
     location.hash = '#suche';
     search();
-  } else if (del && confirm('Diese gespeicherte Suche löschen?')) {
+  } else if (del && await ask('Diese gespeicherte Suche löschen?', null, 'Löschen')) {
     saved.splice(+del.dataset.del, 1);
     store.set('saved', saved);
     renderSaved();
