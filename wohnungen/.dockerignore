@@ -1,0 +1,4 @@
+*.md
+*.png
+config.yaml
+Dockerfile

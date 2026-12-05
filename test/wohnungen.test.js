@@ -223,7 +223,8 @@ test('runSearch kombiniert Portale, filtert und meldet Fehler einzeln', async ()
   const r = await runSearch(crit({ preisMax: '2000' }), ['immoscout', 'kleinanzeigen', 'unbekannt'], { fetch, geocoder });
   assert.deepEqual(r.sources.map((s) => [s.id, s.ok, s.count]), [['immoscout', true, 2], ['kleinanzeigen', true, 2]]);
   assert.equal(r.listings.length, 3); // 1,25 Mio.-Angebot fällt durch Preis bis 2.000 €
-  assert.equal(r.listings[0].id, 'kleinanzeigen:3414017327'); // neuestes zuerst
+  const dates = r.listings.map((l) => l.published); // neuestes zuerst (unabhängig von der Uhrzeit des Testlaufs)
+  assert.deepEqual(dates, [...dates].sort().reverse());
 
   const broken = fakeFetch([[/immobilienscout24/, new Error('Netzwerk weg')], [/s-ort-empfehlungen/, { _4233: 'Leipzig' }], [/kleinanzeigen/, KA_HTML]]);
   const r2 = await runSearch(crit(), ['immoscout', 'kleinanzeigen'], { fetch: broken, geocoder });
