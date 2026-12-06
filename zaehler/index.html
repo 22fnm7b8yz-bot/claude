@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ZählerStand</title>
+  <meta name="description" content="Zählerstände für Strom, Gas und Wasser fotografieren, prüfen und speichern – mit Verträgen, Abschlägen und Verbrauchsdiagrammen">
+  <meta name="theme-color" content="#1f2a37">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="ZählerStand">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Zähler<span>Stand</span></h1>
+  </header>
+
+  <main id="view" class="wrap"></main>
+
+  <nav class="tabs" aria-label="Navigation">
+    <a href="#erfassen" data-tab="erfassen"><span class="ico" aria-hidden="true">📷</span>Erfassen</a>
+    <a href="#staende" data-tab="staende"><span class="ico" aria-hidden="true">📋</span>Stände</a>
+    <a href="#auswertung" data-tab="auswertung"><span class="ico" aria-hidden="true">📊</span>Verbrauch</a>
+    <a href="#vertraege" data-tab="vertraege"><span class="ico" aria-hidden="true">📄</span>Verträge</a>
+    <a href="#mehr" data-tab="mehr"><span class="ico" aria-hidden="true">⚙️</span>Zähler</a>
+  </nav>
+
+  <dialog id="dialog"><div id="dialog-body"></div></dialog>
+  <div id="tip" class="tip" role="tooltip" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

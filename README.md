@@ -193,3 +193,48 @@ anderen laufen weiter. Die Nutzungsbedingungen der Portale gelten weiterhin.
 | `wohnungen/app.js` | Oberfläche, Merkliste, gespeicherte Suchen, Benachrichtigungen |
 | `wohnungen/config.yaml`, `Dockerfile`, `DOCS.md` | Home-Assistant-Add-on (Ingress, Seitenleiste) |
 | `test/wohnungen.test.js` | Tests (mit simulierten Portal-Antworten) |
+
+---
+
+# ZählerStand ⚡🔥💧
+
+Fünfte Web-App im Ordner `zaehler/`: **Zählerstände für Strom, Gas und Wasser** fotografieren, prüfen und speichern,
+**Verträge** mit Laufzeit, Preisen und Abschlag hinterlegen und den **Verbrauch** auswerten.
+
+**📷 Erfassen**
+- Foto vom Zähler machen (oder aus der Galerie), Rahmen über die Ziffern ziehen → der Zählerstand wird direkt auf dem
+  Gerät erkannt (Tesseract). Ziffern werden freigestellt, Rollen-Zwischenräume und Rahmen entfernt.
+- Erkannter Wert steht im Eingabefeld und lässt sich korrigieren; andere Lesarten zum Antippen
+- **Prüfung beim Tippen:** Verbrauch seit dem letzten Stand (bei Gas auch in kWh), Warnung bei kleinerem Stand
+  (Zahlendreher), ungewöhnlich hohem oder niedrigem Verbrauch; „Zählerwechsel“ für einen neuen Zähler
+- Foto wird mit dem Stand gespeichert und lässt sich später ansehen, Stände bearbeiten oder löschen
+
+**Einheiten:** Strom in **kWh**, Wasser in **m³**, Gas in **m³** mit **Umrechnungsfaktor** in kWh
+(Brennwert × Zustandszahl von der Gasrechnung – am Zähler als Standard, im Vertrag optional abweichend)
+
+**📄 Verträge**
+- Anbieter, Tarif, Kundennummer, Laufzeit **von – bis** (oder Anzahl Monate), Kündigungsfrist
+- Arbeitspreis (ct/kWh bzw. €/m³), Grundpreis und **Abschlag** pro Monat; Eingaben wie `150/12` werden ausgerechnet
+- Auswertung je Vertrag: Verbrauch und Kosten bisher, Abschläge bisher, **Prognose** bis Vertragsende
+  (Vorjahreszeitraum, sonst Durchschnitt), voraussichtliches **Guthaben oder Nachzahlung**, passender Abschlag,
+  Hinweis 90 Tage vor Vertragsende; Folgevertrag mit einem Tipp anlegen
+
+**📊 Verbrauch**
+- Tatsächlicher Verbrauch aus den Zählerständen (zwischen zwei Ablesungen gleichmäßig verteilt)
+- Balkendiagramme je **Monat** und je **Jahr**, Verlauf des Zählerstands, Tabellenansicht
+- Umschalten zwischen m³, kWh (Gas) und € (mit den Vertragspreisen); 12/24 Monate oder alles
+- Kennzahlen: letzte 12 Monate, Ø pro Tag/Monat, laufendes Jahr im Vergleich zum Vorjahreszeitraum
+
+**⚙️ Zähler & Daten:** mehrere Zähler je Art möglich (z. B. Haushalt + Wärmepumpe), Nachkommastellen je Zähler;
+alle Daten und Fotos nur lokal auf dem Gerät, Sicherung als JSON (mit oder ohne Fotos), Export als CSV (Excel).
+
+Lokal: `npm start`, dann <http://localhost:8080/zaehler/>. Nach dem Merge nach `main` unter `…/zaehler/` erreichbar;
+am Handy öffnen und *Zum Startbildschirm hinzufügen* (Kamera braucht HTTPS).
+
+| Datei | Inhalt |
+| --- | --- |
+| `zaehler/lib.js` | Verbrauchskurve, Monats-/Jahreswerte, Vertragsauswertung, Prüfung, Lesen erkannter Ziffern (ohne DOM, getestet) |
+| `zaehler/ocr.js` | Bildaufbereitung und Ziffernerkennung mit Tesseract.js |
+| `zaehler/photos.js` | Fotos in IndexedDB |
+| `zaehler/app.js` | Oberfläche, Diagramme, Verträge, Sicherung |
+| `test/zaehler.test.js` | Tests |
