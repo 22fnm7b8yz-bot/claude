@@ -55,10 +55,14 @@ code { font-size: .85em; background: var(--bg); padding: 0 .25em; border-radius:
 .top {
   position: sticky; top: 0; z-index: 5;
   background: var(--accent); color: var(--accent-fg);
-  padding: calc(.7rem + env(safe-area-inset-top, 0px)) 1rem .7rem;
+  padding: .7rem 1rem;
 }
 .top h1 { margin: 0; font-size: 1.25rem; letter-spacing: .01em; font-weight: 800; }
 .top h1 span { font-weight: 400; opacity: .8; }
+/* Nur als installierte App den Rand für Uhr/Notch freihalten */
+@media (display-mode: standalone) { .top { padding-top: calc(.7rem + env(safe-area-inset-top, 0px)); } }
+/* In Home Assistant (eingebettet) zeigt HA schon eine Titelleiste – eigene ausblenden */
+.embedded .top { display: none; }
 
 .wrap { max-width: 760px; margin: 0 auto; padding: .8rem; }
 
@@ -76,6 +80,7 @@ code { font-size: .85em; background: var(--bg); padding: 0 .25em; border-radius:
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; }
 @media (max-width: 480px) { .grid3 { grid-template-columns: 1fr 1fr; } }
+.grid2 > *, .grid3 > * { min-width: 0; }
 
 /* Knöpfe */
 .btn {
@@ -108,7 +113,11 @@ code { font-size: .85em; background: var(--bg); padding: 0 .25em; border-radius:
 /* Formulare */
 label { display: block; font-size: .9rem; font-weight: 600; margin: 0 0 .6rem; }
 label .unit { font-weight: 400; color: var(--muted); font-size: .8rem; }
+/* iOS gibt Datums-/Zeitfeldern sonst eine feste Mindestbreite → ragen aus dem Rahmen */
+input[type="date"], input[type="time"] { -webkit-appearance: none; appearance: none; text-align: left; }
+input::-webkit-date-and-time-value { text-align: left; }
 input, select {
+  min-width: 0; max-width: 100%;
   display: block; width: 100%; margin-top: .25rem; min-height: 44px; padding: .5rem .65rem;
   border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--fg); font: inherit; font-weight: 400;
 }
