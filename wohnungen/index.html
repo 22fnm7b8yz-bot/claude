@@ -5,80 +5,105 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Wohnungssuche</title>
   <meta name="description" content="Wohnungen und Häuser zum Mieten und Kaufen von mehreren Portalen auf einen Blick">
-  <meta name="theme-color" content="#1d4ed8">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="topbar">
-    <h1>🏠 Wohnungssuche</h1>
+    <h1>Wohnungssuche</h1>
     <nav class="tabs" aria-label="Bereiche">
-      <a href="#suche" data-tab="suche">Suche</a>
-      <a href="#merkliste" data-tab="merkliste">Merkliste <span id="fav-count" class="pill"></span></a>
-      <a href="#suchen" data-tab="suchen">Gespeichert</a>
+      <a href="#suche" data-tab="suche">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+        <span>Suche</span>
+      </a>
+      <a href="#merkliste" data-tab="merkliste">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>
+        <span>Merkliste</span><b id="fav-count" class="pill"></b>
+      </a>
+      <a href="#suchen" data-tab="suchen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10a1 1 0 0 1 1 1v16l-6-4-6 4v-16a1 1 0 0 1 1-1z"/></svg>
+        <span>Gespeichert</span>
+      </a>
     </nav>
   </header>
 
   <main>
     <section id="tab-suche">
-      <form id="form" class="card form" autocomplete="off">
-        <div class="row">
-          <label class="grow">Ort oder PLZ
-            <input name="ort" required placeholder="z. B. Leipzig, 80331, Köln-Ehrenfeld">
-          </label>
-          <label>Umkreis
-            <select name="radius">
-              <option value="2">2 km</option><option value="5">5 km</option>
-              <option value="10" selected>10 km</option><option value="20">20 km</option>
-              <option value="30">30 km</option><option value="50">50 km</option>
-            </select>
-          </label>
-        </div>
-        <div class="row">
-          <div class="seg" role="radiogroup" aria-label="Angebot">
-            <label><input type="radio" name="angebot" value="miete" checked><span>Mieten</span></label>
-            <label><input type="radio" name="angebot" value="kauf"><span>Kaufen</span></label>
-          </div>
-          <div class="seg" role="radiogroup" aria-label="Objekt">
-            <label><input type="radio" name="objekt" value="wohnung" checked><span>Wohnung</span></label>
-            <label><input type="radio" name="objekt" value="haus"><span>Haus</span></label>
-          </div>
-        </div>
-        <div class="row">
-          <label>Preis ab €<input name="preisMin" inputmode="numeric" placeholder="beliebig"></label>
-          <label>Preis bis €<input name="preisMax" inputmode="numeric" placeholder="beliebig"></label>
-          <label>Fläche ab m²<input name="flaecheMin" inputmode="decimal" placeholder="–"></label>
-          <label>Zimmer ab<input name="zimmerMin" inputmode="decimal" placeholder="–"></label>
-        </div>
-        <div class="row checks etagen" id="etagen"></div>
-        <details>
-          <summary>Weitere Filter &amp; Portale</summary>
+      <form id="form" autocomplete="off">
+        <div class="group">
           <div class="row">
-            <label>Fläche bis m²<input name="flaecheMax" inputmode="decimal" placeholder="–"></label>
-            <label>Zimmer bis<input name="zimmerMax" inputmode="decimal" placeholder="–"></label>
-            <label class="grow">Muss enthalten<input name="stichwort" placeholder="z. B. Balkon"></label>
-            <label class="grow">Ohne Wörter<input name="ohne" placeholder="z. B. WG, möbliert"></label>
+            <label class="field grow search-field">
+              <span class="lbl">Ort oder PLZ</span>
+              <input name="ort" required placeholder="z. B. Leipzig, 80331, Köln-Ehrenfeld" enterkeyhint="search">
+            </label>
+            <label class="field radius">
+              <span class="lbl">Umkreis</span>
+              <select name="radius">
+                <option value="2">2 km</option><option value="5">5 km</option>
+                <option value="10" selected>10 km</option><option value="20">20 km</option>
+                <option value="30">30 km</option><option value="50">50 km</option>
+              </select>
+            </label>
           </div>
-          <div class="row checks">
-            <label><input type="checkbox" name="nurPrivat" value="1"> nur private Anbieter</label>
-            <label><input type="checkbox" name="tausch" value="1"> Tauschwohnungen zeigen</label>
-            <label>Seiten je Portal
+
+          <div class="row segs">
+            <div class="seg" role="radiogroup" aria-label="Angebot">
+              <label><input type="radio" name="angebot" value="miete" checked><span>Mieten</span></label>
+              <label><input type="radio" name="angebot" value="kauf"><span>Kaufen</span></label>
+            </div>
+            <div class="seg" role="radiogroup" aria-label="Objekt">
+              <label><input type="radio" name="objekt" value="wohnung" checked><span>Wohnung</span></label>
+              <label><input type="radio" name="objekt" value="haus"><span>Haus</span></label>
+            </div>
+          </div>
+
+          <div class="row quad">
+            <label class="field"><span class="lbl">Preis ab €</span><input name="preisMin" inputmode="numeric" placeholder="beliebig"></label>
+            <label class="field"><span class="lbl">Preis bis €</span><input name="preisMax" inputmode="numeric" placeholder="beliebig"></label>
+            <label class="field"><span class="lbl">Fläche ab m²</span><input name="flaecheMin" inputmode="decimal" placeholder="–"></label>
+            <label class="field"><span class="lbl">Zimmer ab</span><input name="zimmerMin" inputmode="decimal" placeholder="–"></label>
+          </div>
+
+          <div class="etagen" id="etagen"></div>
+        </div>
+
+        <details class="group more">
+          <summary>Weitere Filter &amp; Portale</summary>
+          <div class="row quad">
+            <label class="field"><span class="lbl">Fläche bis m²</span><input name="flaecheMax" inputmode="decimal" placeholder="–"></label>
+            <label class="field"><span class="lbl">Zimmer bis</span><input name="zimmerMax" inputmode="decimal" placeholder="–"></label>
+            <label class="field"><span class="lbl">Muss enthalten</span><input name="stichwort" placeholder="z. B. Balkon"></label>
+            <label class="field"><span class="lbl">Ohne Wörter</span><input name="ohne" placeholder="z. B. WG, möbliert"></label>
+          </div>
+          <div class="list">
+            <label class="cell"><span>Nur private Anbieter</span><input type="checkbox" name="nurPrivat" value="1"></label>
+            <label class="cell"><span>Tauschwohnungen zeigen</span><input type="checkbox" name="tausch" value="1"></label>
+            <label class="cell"><span>Seiten je Portal</span>
               <select name="seiten"><option>1</option><option selected>2</option><option>3</option><option>5</option></select>
             </label>
           </div>
-          <div class="row checks" id="quellen"></div>
+          <p class="list-title">Portale</p>
+          <div class="list" id="quellen"></div>
         </details>
-        <div class="row actions">
+
+        <div class="actions">
           <button type="submit" class="primary" id="go">Suchen</button>
-          <button type="button" id="save-search">☆ Suche speichern</button>
-          <label class="auto"><input type="checkbox" id="auto"> alle 10 Min. aktualisieren &amp; bei neuen Angeboten benachrichtigen</label>
+          <button type="button" class="tinted" id="save-search">☆ Speichern</button>
+        </div>
+        <div class="list single">
+          <label class="cell"><span>Alle 10 Min. aktualisieren<small>Benachrichtigung bei neuen Angeboten</small></span><input type="checkbox" id="auto"></label>
         </div>
       </form>
 
       <div id="status"></div>
       <div id="toolbar" class="toolbar" hidden>
-        <input id="filter" type="search" placeholder="Treffer durchsuchen …">
+        <input id="filter" type="search" placeholder="Treffer durchsuchen">
         <select id="sort" aria-label="Sortierung">
           <option value="neu">Neueste zuerst</option>
           <option value="preis">Preis aufsteigend</option>
@@ -87,8 +112,8 @@
           <option value="flaeche">Größte Fläche</option>
           <option value="zimmer">Meiste Zimmer</option>
         </select>
-        <label><input type="checkbox" id="only-new"> nur neue</label>
-        <label><input type="checkbox" id="show-hidden"> ausgeblendete zeigen</label>
+        <label class="mini"><input type="checkbox" id="only-new"> nur neue</label>
+        <label class="mini"><input type="checkbox" id="show-hidden"> ausgeblendete</label>
       </div>
       <div id="results" class="grid"></div>
       <div id="more-portals"></div>
