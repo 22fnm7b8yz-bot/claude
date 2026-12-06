@@ -6,7 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>ZählerStand</title>
   <meta name="description" content="Zählerstände für Strom, Gas und Wasser fotografieren, prüfen und speichern – mit Verträgen, Abschlägen und Verbrauchsdiagrammen">
-  <meta name="theme-color" content="#1f2a37">
+  <meta name="theme-color" content="#f3f4f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -16,17 +17,17 @@
 </head>
 <body>
   <header class="top">
-    <h1>Zähler<span>Stand</span></h1>
+    <span class="logo" aria-hidden="true"><img src="icon.svg" alt=""></span><h1>Zähler<span>Stand</span></h1>
   </header>
 
   <main id="view" class="wrap"></main>
 
   <nav class="tabs" aria-label="Navigation">
-    <a href="#erfassen" data-tab="erfassen"><span class="ico" aria-hidden="true">📷</span>Erfassen</a>
-    <a href="#staende" data-tab="staende"><span class="ico" aria-hidden="true">📋</span>Stände</a>
-    <a href="#auswertung" data-tab="auswertung"><span class="ico" aria-hidden="true">📊</span>Verbrauch</a>
-    <a href="#vertraege" data-tab="vertraege"><span class="ico" aria-hidden="true">📄</span>Verträge</a>
-    <a href="#mehr" data-tab="mehr"><span class="ico" aria-hidden="true">⚙️</span>Zähler</a>
+    <a href="#erfassen" data-tab="erfassen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5h3.2L9 5h6l1.8 2.5H20a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg><span>Erfassen</span></a>
+    <a href="#staende" data-tab="staende"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.5" cy="6.5" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="17.5" r="1"/></svg><span>Stände</span></a>
+    <a href="#auswertung" data-tab="auswertung"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20v-6M12 20V5M19 20v-9"/></svg><span>Verbrauch</span></a>
+    <a href="#vertraege" data-tab="vertraege"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3h7.5l4.5 4.5V20a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v4.5h4.5M9 13h6M9 17h4"/></svg><span>Verträge</span></a>
+    <a href="#mehr" data-tab="mehr"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 17.5a8.5 8.5 0 1 1 15 0"/><path d="m12 13.5 3.5-4"/><circle cx="12" cy="14" r="1.2"/></svg><span>Zähler</span></a>
   </nav>
 
   <dialog id="dialog"><div id="dialog-body"></div></dialog>
