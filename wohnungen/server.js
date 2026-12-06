@@ -13,6 +13,7 @@ import { geocode } from './lib/geo.js';
 import * as immoscout from './lib/immoscout.js';
 import * as kleinanzeigen from './lib/kleinanzeigen.js';
 import { createMerkliste, userFrom } from './lib/merkliste.js';
+import { createBenutzerDaten, userIdFrom } from './lib/benutzer.js';
 import { existsSync } from 'node:fs';
 
 export const SOURCES = { [immoscout.id]: immoscout, [kleinanzeigen.id]: kleinanzeigen };
@@ -81,10 +82,20 @@ async function readJson(req, limit = 100e3) {
   try { return body ? JSON.parse(body) : {}; } catch { throw Object.assign(new Error('Ungültiges JSON'), { status: 400 }); }
 }
 
-export function createServer({ merkliste = createMerkliste(path.join(DATA_DIR, 'merkliste.json')) } = {}) {
+export function createServer({
+  merkliste = createMerkliste(path.join(DATA_DIR, 'merkliste.json')),
+  benutzer = createBenutzerDaten(path.join(DATA_DIR, 'benutzer')),
+} = {}) {
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
+      // Gespeicherte Suchen, ausgeblendete und gesehene Angebote – pro Home-Assistant-Benutzer
+      if (url.pathname === '/api/benutzer') {
+        const id = userIdFrom(req);
+        if (req.method === 'GET') return send(res, 200, { ...(await benutzer.get(id)), user: userFrom(req) });
+        if (req.method === 'PUT') return send(res, 200, await benutzer.put(id, await readJson(req, 1e6)));
+        return send(res, 405, { error: 'Methode nicht erlaubt' });
+      }
       if (url.pathname === '/api/merkliste' && req.method === 'GET') {
         return send(res, 200, { items: await merkliste.list(), user: userFrom(req) });
       }

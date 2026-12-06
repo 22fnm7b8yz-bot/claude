@@ -13,7 +13,9 @@ Ort oder PLZ eingeben, Mieten/Kaufen und Wohnung/Haus wählen, Filter setzen, **
 - Die **Merkliste** ist **gemeinsam**: Sie liegt auf dem Home-Assistant-Rechner, alle Benutzer und Geräte
   sehen dieselben Einträge und Notizen (mit Namen, wer etwas gemerkt hat). Sie bleibt bei Updates erhalten
   und ist in Home-Assistant-Backups enthalten.
-- **Gespeicherte Suchen**, ausgeblendete Angebote und die **NEU-Markierung** gelten pro Gerät.
+- **Gespeicherte Suchen**, ausgeblendete Angebote und die **NEU-Markierung** liegen ebenfalls auf dem
+  Home-Assistant-Rechner, aber **pro Benutzer**: Jeder sieht seine eigenen – auf allen seinen Geräten,
+  zuhause und unterwegs. Sie gehen nicht mehr verloren, wenn das iPhone Website-Daten aufräumt.
 - „Alle 10 Min. aktualisieren“ funktioniert, solange die Seite offen ist.
 - Funktioniert auch in der Home-Assistant-App am Handy, von unterwegs genauso wie zuhause.
 

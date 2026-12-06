@@ -326,3 +326,57 @@ test('Merkliste: HTTP-Schnittstelle des Servers', async () => {
     server.close();
   }
 });
+
+// ---------- Daten pro Benutzer (gespeicherte Suchen usw.) ----------
+import { createBenutzerDaten, cleanUserData, userIdFrom, LIMITS } from '../wohnungen/lib/benutzer.js';
+
+test('Benutzerdaten: speichern und getrennt pro Benutzer', async () => {
+  const dir = join(await mkdtemp(join(tmpdir(), 'benutzer-')), 'benutzer');
+  const b = createBenutzerDaten(dir);
+  await b.put('anna', { saved: [{ name: 'Leipzig', query: 'ort=Leipzig' }], hidden: ['immoscout:1'], seen: { k: ['kleinanzeigen:2'] } });
+  assert.deepEqual((await b.get('anna')).saved.map((s) => s.name), ['Leipzig']);
+  assert.deepEqual(await b.get('ben'), { saved: [], hidden: [], seen: {} });
+  // neue Instanz = Neustart
+  const again = await createBenutzerDaten(dir).get('anna');
+  assert.deepEqual(again.hidden, ['immoscout:1']);
+  assert.deepEqual(again.seen, { k: ['kleinanzeigen:2'] });
+});
+
+test('Benutzerdaten: werden geprüft und begrenzt', () => {
+  const d = cleanUserData({
+    saved: [{ name: 'x'.repeat(500), query: 'ort=A', evil: 1 }, { name: 'ohne query' }, ...Array.from({ length: 80 }, (_, i) => ({ query: `ort=${i}` }))],
+    hidden: ['immoscout:1', 'immoscout:1', '../etc', 42],
+    seen: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`k${i}`, Array.from({ length: 2000 }, (_, j) => `immoscout:${j}`)])),
+  });
+  assert.equal(d.saved.length, LIMITS.saved);
+  assert.equal(d.saved[0].name.length, 120);
+  assert.equal('evil' in d.saved[0], false);
+  assert.deepEqual(d.hidden, ['immoscout:1']);
+  assert.equal(Object.keys(d.seen).length, LIMITS.seenKeys);
+  assert.equal(Object.keys(d.seen)[0], 'k8'); // die ältesten fallen weg
+  assert.equal(d.seen.k19.length, LIMITS.seenIds);
+  assert.deepEqual(cleanUserData(null), { saved: [], hidden: [], seen: {} });
+});
+
+test('Benutzerdaten: Benutzer-ID aus Home Assistant', () => {
+  assert.equal(userIdFrom({ headers: { 'x-remote-user-id': 'abc123def' } }), 'abc123def');
+  assert.equal(userIdFrom({ headers: { 'x-remote-user-id': '../../etc/passwd' } }), 'standard');
+  assert.equal(userIdFrom({ headers: {} }), 'standard');
+});
+
+test('Benutzerdaten: HTTP-Schnittstelle trennt Benutzer', async () => {
+  const dir = join(await mkdtemp(join(tmpdir(), 'benutzer-')), 'benutzer');
+  const server = createServer({ merkliste: createMerkliste(await tmpFile()), benutzer: createBenutzerDaten(dir) }).listen(0);
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}/api/benutzer`;
+  const as = (id) => ({ 'Content-Type': 'application/json', 'X-Remote-User-Id': id });
+  try {
+    const put = await fetch(base, { method: 'PUT', headers: as('anna'), body: JSON.stringify({ saved: [{ name: 'Meine', query: 'ort=Köln' }] }) });
+    assert.equal(put.status, 200);
+    assert.deepEqual((await (await fetch(base, { headers: as('anna') })).json()).saved.map((s) => s.name), ['Meine']);
+    assert.deepEqual((await (await fetch(base, { headers: as('ben') })).json()).saved, []);
+    assert.equal((await fetch(base, { method: 'DELETE' })).status, 405);
+  } finally {
+    server.close();
+  }
+});

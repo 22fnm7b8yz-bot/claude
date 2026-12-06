@@ -160,7 +160,8 @@ Dann <http://localhost:8090> im Browser öffnen. Im Heimnetz vom Handy aus: `HOS
 `http://<IP-des-Rechners>:8090` öffnen. Über GitHub Pages läuft diese App **nicht** (dort gibt es keinen Server).
 
 Die Merkliste liegt auf dem Server (`wohnungen/data/merkliste.json`, im Add-on unter `/data`) und ist für alle gemeinsam.
-Gespeicherte Suchen, ausgeblendete Angebote und „gesehen“-Markierungen liegen lokal im Browser.
+Gespeicherte Suchen, ausgeblendete Angebote und „gesehen“-Markierungen liegen ebenfalls auf dem Server, pro Benutzer
+(`data/benutzer/<id>.json`, Benutzer-ID kommt von Home Assistant; ohne Home Assistant gibt es einen gemeinsamen Benutzer).
 
 ### Als Home-Assistant-Add-on (z. B. auf dem Raspberry Pi)
 
@@ -188,6 +189,7 @@ anderen laufen weiter. Die Nutzungsbedingungen der Portale gelten weiterhin.
 | `wohnungen/lib/immoscout.js` | ImmoScout24: Such-URL und Auswertung |
 | `wohnungen/lib/kleinanzeigen.js` | Kleinanzeigen: Ort-ID, Such-URL und Auswertung der Trefferseite |
 | `wohnungen/lib/geo.js` | Ort/PLZ → Koordinaten (OpenStreetMap Nominatim) |
+| `wohnungen/lib/benutzer.js` | Gespeicherte Suchen, ausgeblendete und gesehene Angebote pro Benutzer |
 | `wohnungen/lib/merkliste.js` | Gemeinsame Merkliste: Speichern als JSON-Datei, Daten prüfen |
 | `wohnungen/lib/common.js` | Zahlen/Daten lesen, Filter, Sortierung, Dubletten (Server und Browser) |
 | `wohnungen/app.js` | Oberfläche, Merkliste, gespeicherte Suchen, Benachrichtigungen |
