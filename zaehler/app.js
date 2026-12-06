@@ -97,10 +97,38 @@ function openDialog(html, onReady) {
 }
 dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
 
+// Strichsymbole (24er Raster), färben sich über currentColor
+const ICONS = {
+  strom: '<path d="M13 2.5 4.5 13.5h6.5l-1 8 8.5-11H12l1-8z"/>',
+  gas: '<path d="M12 21.5a6.5 6.5 0 0 0 6.5-6.5c0-4.5-3.5-6.5-4.5-11-1.5 2-2 3.5-2 5-1-1-1.8-2-2.2-3.5C8 8 5.5 10.5 5.5 15a6.5 6.5 0 0 0 6.5 6.5z"/><path d="M12 21.5c-1.7 0-3-1.3-3-3 0-2 1.5-3 3-5 1.5 2 3 3 3 5 0 1.7-1.3 3-3 3z"/>',
+  wasser: '<path d="M12 2.8s6.5 7 6.5 11.7a6.5 6.5 0 0 1-13 0C5.5 9.8 12 2.8 12 2.8z"/><path d="M9 15a3 3 0 0 0 3 3"/>',
+  camera: '<path d="M4 7.5h3.2L9 5h6l1.8 2.5H20a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L6 20"/>',
+  scan: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M7 12h10"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  bellOff: '<path d="M8.5 5.6A6 6 0 0 1 18 11v4M6 11v5.5L4.5 18H18M10 20.5a2 2 0 0 0 4 0M3 3l18 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+};
+function icon(name, cls = '') {
+  return `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
+}
+// Ziffernrollen wie am echten Zähler: Nachkommastellen rot hinterlegt, führende Nullen blass
+function odometer(m, value) {
+  const [int, dec = ''] = Number(value).toFixed(m.decimals ?? TYPES[m.type].decimals).split('.');
+  const padded = int.padStart(Math.max(5, int.length), '0');
+  const lead = padded.length - int.length;
+  const cells = [...padded].map((d, i) => `<span class="d${i < lead ? ' lead' : ''}">${d}</span>`).join('');
+  const decs = [...dec].map((d) => `<span class="d dec">${d}</span>`).join('');
+  return `<span class="odo" role="img" aria-label="${valueText(m, value)}">${cells}${decs ? `<span class="sep">,</span>${decs}` : ''}<span class="u">${unitOf(m)}</span></span>`;
+}
 function meterChips(selected, attr = 'data-meter') {
+  const sel = state.meters.find((m) => m.id === selected);
+  if (sel && attr === 'data-meter') document.body.dataset.type = sel.type;
   return `<div class="chips" role="tablist">${state.meters.map((m) => `
     <button type="button" class="chip t-${m.type}" ${attr}="${esc(m.id)}" role="tab" aria-selected="${m.id === selected}">
-      <span aria-hidden="true">${TYPES[m.type].icon}</span> ${esc(m.name)}</button>`).join('')}</div>`;
+      ${icon(m.type)} ${esc(m.name)}</button>`).join('')}</div>`;
 }
 function bindMeterChips(root, rerender) {
   $$('[data-meter]', root).forEach((b) => b.addEventListener('click', () => { ui.meter = b.dataset.meter; rerender(); }));
@@ -147,20 +175,26 @@ function renderCapture() {
   view.innerHTML = `
     ${meterChips(m.id)}
     <section class="card">
-      <h2>${TYPES[m.type].icon} ${esc(m.name)} ablesen${m.number ? ` <span class="muted small">Nr. ${esc(m.number)}</span>` : ''}</h2>
-      <p class="muted">${last ? `Letzter Stand: <b>${valueText(m, last.value)}</b> am ${formatDate(last.date)}` : 'Noch kein Zählerstand gespeichert.'}</p>
+      <div class="hero t-${m.type}">
+        <span class="hero-ico">${icon(m.type)}</span>
+        <div class="hero-text">
+          <span class="hero-label">${esc(m.name)}${m.number ? ` · Nr. ${esc(m.number)}` : ''}</span>
+          <span class="hero-sub">${last ? `Letzter Stand vom ${formatDate(last.date)}` : 'Noch kein Zählerstand gespeichert'}</span>
+        </div>
+      </div>
+      ${last ? `<div class="odo-wrap">${odometer(m, last.value)}</div>` : ''}
       ${gasFactorHint(m)}
 
       <div class="photo-actions">
-        <label class="btn primary big"><input type="file" accept="image/*" capture="environment" id="cam" hidden>📷 Foto vom Zähler</label>
-        <label class="btn"><input type="file" accept="image/*" id="gallery" hidden>🖼️ Aus Galerie</label>
+        <label class="btn primary big"><input type="file" accept="image/*" capture="environment" id="cam" hidden>${icon('camera')} Foto vom Zähler</label>
+        <label class="btn"><input type="file" accept="image/*" id="gallery" hidden>${icon('image')} Galerie</label>
       </div>
 
       <div id="cropbox" ${capture ? '' : 'hidden'}>
         <p class="small muted">Rahmen über die <b>Ziffern des Zählerstands</b> ziehen, dann „Erkennen“ tippen.</p>
         <div class="crop"><canvas id="crop"></canvas></div>
         <div class="row">
-          <button type="button" class="btn" id="ocr">🔍 Zählerstand erkennen</button>
+          <button type="button" class="btn" id="ocr">${icon('scan')} Zählerstand erkennen</button>
           <button type="button" class="btn ghost" id="drop-photo">Foto entfernen</button>
         </div>
         <div id="ocr-status" class="small muted" aria-live="polite"></div>
@@ -171,7 +205,7 @@ function renderCapture() {
       <form id="reading-form" autocomplete="off">
         ${readingFields(m, { date: today(), value: null, reset: false, note: '' })}
         <div id="check" class="check" aria-live="polite"></div>
-        <button class="btn primary big wide" type="submit">💾 Zählerstand speichern</button>
+        <button class="btn primary big wide" type="submit">${icon('check')} Zählerstand speichern</button>
       </form>
     </section>`;
 
@@ -417,7 +451,7 @@ function renderList() {
   view.innerHTML = `
     ${meterChips(m.id)}
     <section class="card">
-      <h2>${TYPES[m.type].icon} ${esc(m.name)} – ${rows.length} ${rows.length === 1 ? 'Stand' : 'Stände'}</h2>
+      <h2 class="with-ico t-${m.type}">${icon(m.type)} ${esc(m.name)} – ${rows.length} ${rows.length === 1 ? 'Stand' : 'Stände'}</h2>
       ${gasFactorHint(m)}
       ${rows.length ? `<ul class="readings">${rows.map((r) => `
         <li><button type="button" class="reading" data-edit="${esc(r.id)}">
@@ -440,7 +474,7 @@ async function editReading(id) {
   const m = meterById(r.meterId);
   openDialog(`
     <form id="edit-form" autocomplete="off">
-      <h2>${TYPES[m.type].icon} Stand bearbeiten</h2>
+      <h2 class="with-ico t-${m.type}">${icon(m.type)} Stand bearbeiten</h2>
       <div id="edit-photo" class="photo-view">${r.photo ? '<span class="muted small">Foto wird geladen …</span>' : ''}</div>
       ${readingFields(m, r)}
       <div class="check"></div>
@@ -687,14 +721,14 @@ function renderContracts() {
     <div class="page-head"><h2 class="page-title">Verträge</h2>
       <div class="row">
         <button type="button" class="btn small ghost" id="remind-settings" title="Erinnerung vor Vertragsende einstellen"
-          aria-label="Erinnerung vor Vertragsende einstellen">${remindOn ? '🔔' : '🔕'} Erinnerung</button>
-        <button type="button" class="btn primary small" id="add-contract">+ Vertrag</button>
+          aria-label="Erinnerung vor Vertragsende einstellen">${icon(remindOn ? 'bell' : 'bellOff')} Erinnerung</button>
+        <button type="button" class="btn primary small" id="add-contract">${icon('plus')} Vertrag</button>
       </div></div>
     ${state.meters.map((m) => {
       const cs = contractsOf(state, m.id);
       const series = cumulative(readingsOf(state, m.id));
       return `<section class="card">
-        <h2>${TYPES[m.type].icon} ${esc(m.name)}</h2>
+        <h2 class="with-ico t-${m.type}">${icon(m.type)} ${esc(m.name)}</h2>
         ${cs.length ? cs.map((c) => contractCard(m, c, contractReport(m, c, series, t, { contracts: cs }))).join('') : '<p class="muted small">Noch kein Vertrag.</p>'}
       </section>`;
     }).join('')}`;
@@ -972,19 +1006,19 @@ function calc(input) {
 function renderMore() {
   view.innerHTML = `
     <div class="page-head"><h2 class="page-title">Zähler</h2>
-      <button type="button" class="btn primary small" id="add-meter">+ Zähler</button></div>
+      <button type="button" class="btn primary small" id="add-meter">${icon('plus')} Zähler</button></div>
     <section class="card">
       <ul class="meters">${state.meters.map((m) => {
         const n = state.readings.filter((r) => r.meterId === m.id).length;
         return `<li><button type="button" class="meter-row" data-edit-meter="${esc(m.id)}">
-          <span class="m-ico t-${m.type}" aria-hidden="true">${TYPES[m.type].icon}</span>
+          <span class="m-ico t-${m.type}" aria-hidden="true">${icon(m.type)}</span>
           <span><b>${esc(m.name)}</b><br><span class="small muted">${TYPES[m.type].name} · ${unitOf(m)}${m.number ? ` · Nr. ${esc(m.number)}` : ''}${m.type === 'gas' ? (() => { const gi = gasFactorInfo(m, contractsOf(state, m.id), today()); return ` · ${gi.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })} kWh/m³ (${gi.estimated ? 'geschätzt' : 'aus Vertrag'})`; })() : ''} · ${n} Stände</span></span>
-          <span class="muted">›</span></button></li>`;
+          <span class="muted">${icon('chevron')}</span></button></li>`;
       }).join('')}</ul>
     </section>
 
     <section class="card">
-      <div class="card-head"><h2>🔔 Benachrichtigung</h2>
+      <div class="card-head"><h2 class="with-ico">${icon('bell')} Benachrichtigung</h2>
         <button type="button" class="btn small" id="notify-test">Testen</button></div>
       <p class="small muted">${isRemote() ? (serverInfo()?.homeAssistant
         ? 'Test-Benachrichtigung über Home Assistant an die Companion App schicken – sofort oder zu einer bestimmten Zeit.'
