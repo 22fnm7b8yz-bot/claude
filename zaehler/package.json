@@ -1,0 +1,8 @@
+{
+  "name": "zaehlerstand",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zählerstände für Strom, Gas und Wasser erfassen und auswerten",
+  "scripts": { "start": "node server.js" }
+}

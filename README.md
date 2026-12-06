@@ -193,3 +193,73 @@ anderen laufen weiter. Die Nutzungsbedingungen der Portale gelten weiterhin.
 | `wohnungen/app.js` | Oberfläche, Merkliste, gespeicherte Suchen, Benachrichtigungen |
 | `wohnungen/config.yaml`, `Dockerfile`, `DOCS.md` | Home-Assistant-Add-on (Ingress, Seitenleiste) |
 | `test/wohnungen.test.js` | Tests (mit simulierten Portal-Antworten) |
+
+---
+
+# ZählerStand ⚡🔥💧
+
+Fünfte Web-App im Ordner `zaehler/`: **Zählerstände für Strom, Gas und Wasser** fotografieren, prüfen und speichern,
+**Verträge** mit Laufzeit, Preisen und Abschlag hinterlegen und den **Verbrauch** auswerten.
+
+**📷 Erfassen**
+- Foto vom Zähler machen (oder aus der Galerie), Rahmen über die Ziffern ziehen → der Zählerstand wird direkt auf dem
+  Gerät erkannt (Tesseract). Ziffern werden freigestellt, Rollen-Zwischenräume und Rahmen entfernt.
+- Erkannter Wert steht im Eingabefeld und lässt sich korrigieren; andere Lesarten zum Antippen
+- **Prüfung beim Tippen:** Verbrauch seit dem letzten Stand (bei Gas auch in kWh), Warnung bei kleinerem Stand
+  (Zahlendreher), ungewöhnlich hohem oder niedrigem Verbrauch; „Zählerwechsel“ für einen neuen Zähler
+- Foto wird mit dem Stand gespeichert und lässt sich später ansehen, Stände bearbeiten oder löschen
+
+**Einheiten:** Strom in **kWh**, Wasser in **m³**, Gas in **m³** mit **Umrechnungsfaktor** in kWh
+(Brennwert × Zustandszahl von der Gasrechnung – am Zähler als Standard, im Vertrag optional abweichend)
+
+**📄 Verträge**
+- Anbieter, Tarif, Kundennummer, Laufzeit **von – bis** (oder Anzahl Monate), Kündigungsfrist
+- Arbeitspreis (ct/kWh bzw. €/m³), Grundpreis und **Abschlag** pro Monat; Eingaben wie `150/12` werden ausgerechnet
+- Auswertung je Vertrag: Verbrauch und Kosten bisher, Abschläge bisher, **Prognose** bis Vertragsende
+  (Vorjahreszeitraum, sonst Durchschnitt), voraussichtliches **Guthaben oder Nachzahlung**, passender Abschlag,
+  Hinweis 90 Tage vor Vertragsende; Folgevertrag mit einem Tipp anlegen
+
+**📊 Verbrauch**
+- Tatsächlicher Verbrauch aus den Zählerständen (zwischen zwei Ablesungen gleichmäßig verteilt)
+- Balkendiagramme je **Monat** und je **Jahr**, Verlauf des Zählerstands, Tabellenansicht
+- Umschalten zwischen m³, kWh (Gas) und € (mit den Vertragspreisen); 12/24 Monate oder alles
+- Kennzahlen: letzte 12 Monate, Ø pro Tag/Monat, laufendes Jahr im Vergleich zum Vorjahreszeitraum
+
+**⚙️ Zähler & Daten:** mehrere Zähler je Art möglich (z. B. Haushalt + Wärmepumpe), Nachkommastellen je Zähler;
+alle Daten und Fotos nur lokal auf dem Gerät, Sicherung als JSON (mit oder ohne Fotos), Export als CSV (Excel).
+
+**🔔 Benachrichtigung testen** (Tab *Zähler*): Gerät wählen, Datum und Uhrzeit einstellen → das Add-on schickt zur
+eingestellten Zeit eine Benachrichtigung über Home Assistant an die **Companion App** (`notify.mobile_app_…`).
+Mit Verlauf und Fehlermeldung, falls Home Assistant das Senden ablehnt.
+
+## Auf dem Raspberry Pi (Home-Assistant-Add-on)
+
+Der Ordner `zaehler/` ist ein Home-Assistant-Add-on – im selben Repository wie die Wohnungssuche:
+
+1. Falls noch nicht geschehen: **Einstellungen → Add-ons → Add-on-Store → ⋮ → Repositories**,
+   `https://github.com/22fnm7b8yz-bot/claude` hinzufügen (der Branch muss nach `main` gemergt sein)
+2. Seite neu laden → **ZählerStand** → **Installieren**, **Starten**, „In Seitenleiste anzeigen“
+3. In der Home-Assistant-App am Handy erscheint *Zählerstand* in der Seitenleiste
+
+Dann liegen Zählerstände, Verträge und Fotos auf dem Pi (`/data`, im HA-Backup enthalten) und sind auf allen
+Geräten gleich. Benachrichtigungen laufen über die Home-Assistant-API (`homeassistant_api: true`).
+Updates: `version` in `zaehler/config.yaml` erhöhen.
+
+Ohne Home Assistant: `npm run zaehler` (Port 8091, Daten in `zaehler/data/`) bzw. als Container
+`docker build -t zaehlerstand zaehler/`. Benachrichtigungen dann mit `HA_URL=http://homeassistant.local:8123/api`
+und einem langlebigen Zugriffstoken in `HA_TOKEN`.
+
+Ohne Server (GitHub Pages, `npm start` → <http://localhost:8080/zaehler/>) läuft die App weiter, speichert dann aber
+nur im Browser des jeweiligen Geräts.
+
+| Datei | Inhalt |
+| --- | --- |
+| `zaehler/lib.js` | Verbrauchskurve, Monats-/Jahreswerte, Vertragsauswertung, Prüfung, Lesen erkannter Ziffern (ohne DOM, getestet) |
+| `zaehler/ocr.js` | Bildaufbereitung und Ziffernerkennung mit Tesseract.js |
+| `zaehler/photos.js` | Fotos in IndexedDB |
+| `zaehler/app.js` | Oberfläche, Diagramme, Verträge, Sicherung, Benachrichtigungstest |
+| `zaehler/store.js` | Speicherort: Server auf dem Pi oder Browser |
+| `zaehler/server.js` | Server: Oberfläche, Daten, Fotos, Benachrichtigungen (ohne Abhängigkeiten) |
+| `zaehler/notify.js` | Home-Assistant-API, geplante Benachrichtigungen |
+| `zaehler/config.yaml`, `Dockerfile`, `DOCS.md` | Home-Assistant-Add-on (Ingress, Seitenleiste) |
+| `test/zaehler.test.js` | Tests (inkl. Server mit simuliertem Home Assistant) |

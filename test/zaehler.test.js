@@ -1,0 +1,229 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  parseNumber, cumulative, cumAt, consumption, intervals, periodSeries, contractReport, checkReading,
+  readingCandidates, pickReading, normalizeState, monthsBetween, addMonths, toEnergy, toCsv, dailyRate,
+} from '../zaehler/lib.js';
+
+const R = (date, value, extra = {}) => ({ id: date + value, meterId: 'strom', date, value, reset: false, created: 0, note: '', ...extra });
+const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
+
+test('Zahlen in deutscher und englischer Schreibweise', () => {
+  assert.equal(parseNumber('12.345,6'), 12345.6);
+  assert.equal(parseNumber('12345,6'), 12345.6);
+  assert.equal(parseNumber('12345.6'), 12345.6);
+  assert.equal(parseNumber('1.234.567'), 1234567);
+  assert.equal(parseNumber('12 345,678'), 12345.678);
+  assert.equal(parseNumber('1,234.5'), 1234.5);
+  assert.equal(parseNumber(''), null);
+  assert.equal(parseNumber('abc'), null);
+});
+
+test('Monate und Laufzeit', () => {
+  assert.equal(monthsBetween('2026-01-01', '2026-12-31'), 12);
+  assert.equal(monthsBetween('2026-03-15', '2027-03-14'), 12);
+  assert.equal(monthsBetween('2026-01-01', '2027-12-31'), 24);
+  assert.equal(addMonths('2026-01-31', 1), '2026-02-28');
+});
+
+test('Verbrauchskurve, Zwischenwerte und Zählerwechsel', () => {
+  const s = cumulative([R('2026-01-01', 1000), R('2026-01-11', 1100), R('2026-01-21', 50, { reset: true }), R('2026-01-31', 150)]);
+  assert.deepEqual(s.map((p) => p.cum), [0, 100, 100, 200]);
+  close(cumAt(s, '2026-01-06'), 50);
+  assert.equal(cumAt(s, '2025-12-01'), null);
+  close(consumption(s, '2026-01-01', '2026-01-31'), 200);
+  close(dailyRate(s), 200 / 30);
+  close(cumAt(s, '2026-02-03', { extrapolate: true }), 220);
+  const iv = intervals([R('2026-01-01', 1000), R('2026-01-11', 1100)]);
+  assert.equal(iv[1].delta, 100);
+  assert.equal(iv[1].perDay, 10);
+});
+
+test('Verbrauch je Monat und Jahr', () => {
+  // 1 kWh pro Tag
+  const s = cumulative([R('2026-01-01', 0), R('2026-03-01', 59), R('2026-04-16', 105)]);
+  const months = periodSeries(s);
+  assert.deepEqual(months.map((m) => m.key), ['2026-01', '2026-02', '2026-03', '2026-04']);
+  close(months[0].amount, 31);
+  close(months[1].amount, 28);
+  close(months[2].amount, 31);
+  close(months[3].amount, 15);
+  close(months[3].share, 0.5);
+  const years = periodSeries(s, { unit: 'year' });
+  assert.equal(years.length, 1);
+  close(years[0].amount, 105);
+});
+
+test('Gas: Umrechnung m³ in kWh mit Faktor, Vertrag vor Zähler', () => {
+  const meter = { type: 'gas', factor: 10 };
+  assert.equal(toEnergy(meter, 100), 1000);
+  assert.equal(toEnergy(meter, 100, { factor: 11 }), 1100);
+  assert.equal(toEnergy({ type: 'strom' }, 100), 100);
+});
+
+test('Vertrag: Kosten, Abschläge und Prognose', () => {
+  const meter = { type: 'strom', factor: null };
+  // 10 kWh pro Tag, Vertrag 2026, 30 ct/kWh, 10 €/Monat Grundpreis, 100 € Abschlag
+  const s = cumulative([R('2026-01-01', 0), R('2026-07-01', 1810)]);
+  const contract = { start: '2026-01-01', end: '2026-12-31', price: 30, basePrice: 10, advance: 100, factor: null };
+  const rep = contractReport(meter, contract, s, '2026-07-01');
+  assert.equal(rep.months, 12);
+  assert.equal(rep.status, 'running');
+  close(rep.measured, 1810);
+  close(rep.projected, 3650);
+  close(rep.projectedCost, 3650 * 0.3 + 120);
+  assert.equal(rep.advanceTotal, 1200);
+  close(rep.balance, 1200 - (1095 + 120));
+  assert.equal(rep.suggestedAdvance, Math.ceil((1095 + 120) / 12));
+  close(rep.untilToday, 1810);
+});
+
+test('Vertrag: Prognose nutzt den Vorjahreszeitraum (Gas im Winter)', () => {
+  const meter = { type: 'gas', factor: 10 };
+  // Vorjahr: Jan–Jun 600 m³, Jul–Dez 300 m³ – dieses Jahr Jan–Jun wieder 600
+  const s = cumulative([R('2025-01-01', 0), R('2025-07-01', 600), R('2026-01-01', 900), R('2026-07-01', 1500)]);
+  const contract = { start: '2026-01-01', end: '2026-12-31', price: 10, basePrice: 0, advance: 0, factor: null };
+  const rep = contractReport(meter, contract, s, '2026-07-01');
+  close(rep.projected, 900, 2);
+  close(rep.projectedEnergy, 9000, 20);
+});
+
+test('Prüfen: kleiner als vorher, Zählerwechsel, Ausreißer', () => {
+  const list = [R('2026-01-01', 1000), R('2026-02-01', 1310)];
+  assert.equal(checkReading(list, R('2026-03-01', 1200))[0].level, 'error');
+  assert.equal(checkReading(list, R('2026-03-01', 5, { reset: true })).length, 0);
+  assert.equal(checkReading(list, R('2026-03-01', 1590)).length, 0);
+  assert.equal(checkReading(list, R('2026-03-01', 5000))[0].level, 'warn');
+  assert.equal(checkReading(list, R('2026-01-15', 1400))[0].level, 'error'); // größer als späterer Stand
+});
+
+test('Texterkennung: Zählerstand aus erkanntem Text', () => {
+  assert.deepEqual(readingCandidates('0 1 2 3 4 5 6', 1).map((c) => c.value), [12345.6, 123456]);
+  assert.equal(pickReading('Zähler Nr 1ESY1160 \n 012345,6 kWh', { decimals: 1 }), 12345.6);
+  assert.equal(pickReading('00I234O7', { decimals: 1, last: 12000 }), 12340.7);
+  assert.equal(pickReading('4711\n 0 2 3 4 5 6', { decimals: 3, last: 23.1 }), 23.456);
+  assert.equal(pickReading('', {}), null);
+});
+
+test('Daten normalisieren und CSV', () => {
+  const st = normalizeState(null);
+  assert.equal(st.meters.length, 3);
+  const n = normalizeState({
+    meters: [{ id: 'g', type: 'gas', name: 'Gas Keller', factor: '10,8' }, { type: 'unbekannt' }],
+    readings: [{ meterId: 'g', date: '2026-01-02', value: '12,5' }, { meterId: 'x', date: '2026-01-01', value: 1 }],
+    contracts: [{ meterId: 'g', start: '2026-01-01', price: '9,5' }],
+  });
+  assert.equal(n.meters.length, 1);
+  assert.equal(n.meters[0].factor, 10.8);
+  assert.equal(n.readings.length, 1);
+  assert.equal(n.readings[0].value, 12.5);
+  assert.equal(n.contracts[0].end, '2026-12-31');
+  assert.match(toCsv(n), /Gas Keller;Gas;;02\.01\.2026;12,500;m³/);
+});
+
+// ---------- Server (Raspberry Pi / Home-Assistant-Add-on) ----------
+
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from '../zaehler/server.js';
+import { haClient, createNotifier, serviceName } from '../zaehler/notify.js';
+
+/** Simuliertes Home Assistant: merkt sich gesendete Benachrichtigungen. */
+function fakeHa({ fail = false } = {}) {
+  const sent = [];
+  const fetch = async (url, opts) => {
+    if (url.endsWith('/services') && opts.method === 'GET') {
+      return new Response(JSON.stringify([
+        { domain: 'light', services: { turn_on: {} } },
+        { domain: 'notify', services: { notify: {}, mobile_app_pixel_7: {}, send_message: {}, mobile_app_iphone_von_anna: {} } },
+      ]));
+    }
+    const m = url.match(/\/services\/notify\/(\w+)$/);
+    if (m && opts.method === 'POST') {
+      if (fail) return new Response('Service not found', { status: 400 });
+      sent.push({ service: m[1], auth: opts.headers.Authorization, ...JSON.parse(opts.body) });
+      return new Response('[]');
+    }
+    return new Response('nope', { status: 404 });
+  };
+  return { sent, client: haClient({ url: 'http://supervisor/core/api', token: 'geheim', fetch }) };
+}
+
+test('Home Assistant: Geräte auflisten und Benachrichtigung senden', async () => {
+  const { sent, client } = fakeHa();
+  const list = await client.services();
+  assert.deepEqual(list.map((s) => s.id), ['mobile_app_iphone_von_anna', 'mobile_app_pixel_7', 'notify']);
+  assert.equal(serviceName('mobile_app_pixel_7'), 'Pixel 7');
+  await client.send('mobile_app_pixel_7', { title: 'T', message: 'M' });
+  assert.deepEqual(sent[0], { service: 'mobile_app_pixel_7', auth: 'Bearer geheim', title: 'T', message: 'M' });
+  await assert.rejects(client.send('../x', { title: '', message: '' }), /Ungültiger Dienst/);
+  assert.equal(haClient({}).available, false);
+});
+
+test('Geplante Benachrichtigung wird zur Zeit gesendet und übersteht Neustart', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'zaehler-'));
+  const { sent, client } = fakeHa();
+  let clock = Date.parse('2026-12-06T10:00:00Z');
+  const file = join(dir, 'n.json');
+  const n1 = createNotifier({ file, ha: client, now: () => clock });
+  const job = await n1.schedule({ service: 'mobile_app_pixel_7', at: '2026-12-06T10:30:00Z', title: 'Test', message: 'Hallo' });
+  assert.equal(job.status, 'planned');
+  await n1.tick();
+  assert.equal(sent.length, 0);
+  // „Neustart“: neuer Notifier liest die Datei
+  clock = Date.parse('2026-12-06T10:30:05Z');
+  const n2 = createNotifier({ file, ha: client, now: () => clock });
+  await n2.tick();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].message, 'Hallo');
+  assert.equal((await n2.list())[0].status, 'sent');
+  // sofort senden, mit Fehler von Home Assistant
+  const bad = createNotifier({ file: join(dir, 'b.json'), ha: fakeHa({ fail: true }).client, now: () => clock });
+  const j = await bad.schedule({ service: 'mobile_app_x', at: clock });
+  assert.equal(j.status, 'failed');
+  assert.match(j.error, /400/);
+  await assert.rejects(bad.schedule({ service: '', at: clock }), /Gerät/);
+});
+
+test('Server: Daten, Fotos und Benachrichtigungen über die API', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'zaehler-'));
+  const { sent, client } = fakeHa();
+  const server = createServer({ dataDir: dir, ha: client }).listen(0);
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const j = async (p, opts) => { const r = await fetch(base + p, opts); return { status: r.status, body: await r.json() }; };
+  const put = (p, body) => j(p, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    assert.deepEqual((await j('/api/info')).body, { server: true, homeAssistant: true });
+    assert.deepEqual((await j('/api/state')).body, { rev: 0, data: null });
+    assert.equal((await put('/api/state', { rev: 0, data: { readings: [1] } })).body.rev, 1);
+    const conflict = await put('/api/state', { rev: 0, data: { readings: [2] } }); // altes Gerät
+    assert.equal(conflict.status, 409);
+    assert.deepEqual(conflict.body.data, { readings: [1] });
+    assert.equal((await put('/api/state', { rev: 1, data: { readings: [1, 2] } })).body.rev, 2);
+
+    const img = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
+    assert.equal((await fetch(`${base}/api/photos/abc123`, { method: 'PUT', body: img })).status, 200);
+    assert.deepEqual(Buffer.from(await (await fetch(`${base}/api/photos/abc123`)).arrayBuffer()), img);
+    assert.deepEqual((await j('/api/photos')).body, ['abc123']);
+    assert.equal((await fetch(`${base}/api/photos/..%2Fstate`)).status, 400);
+    await fetch(`${base}/api/photos/abc123`, { method: 'DELETE' });
+    assert.equal((await fetch(`${base}/api/photos/abc123`)).status, 404);
+
+    assert.equal((await j('/api/notify/services')).body[0].id, 'mobile_app_iphone_von_anna');
+    const now = await j('/api/notify', { method: 'POST', body: JSON.stringify({ service: 'mobile_app_pixel_7', at: Date.now(), message: 'Jetzt' }) });
+    assert.equal(now.body.status, 'sent');
+    assert.equal(sent[0].message, 'Jetzt');
+    const later = await j('/api/notify', { method: 'POST', body: JSON.stringify({ service: 'mobile_app_pixel_7', at: Date.now() + 3600e3 }) });
+    assert.equal(later.body.status, 'planned');
+    assert.equal((await j('/api/notify')).body.jobs.length, 2);
+    await fetch(`${base}/api/notify/${later.body.id}`, { method: 'DELETE' });
+    assert.equal((await j('/api/notify')).body.jobs.length, 1);
+
+    assert.equal((await fetch(`${base}/`)).headers.get('content-type'), 'text/html; charset=utf-8');
+    assert.equal((await fetch(`${base}/server.js`)).status, 404); // Server-Code wird nicht ausgeliefert
+  } finally {
+    server.close();
+  }
+});

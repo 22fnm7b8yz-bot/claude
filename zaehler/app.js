@@ -1,0 +1,1040 @@
+import {
+  TYPES, TYPE_IDS, DEFAULT_GAS_FACTOR, parseNumber, fmt, fmtEuro, round, toDateStr, addDays, addMonths, monthsBetween,
+  daysBetween, formatDate, uid, normalizeState, readingsOf, contractsOf, cumulative, dailyRate, consumption,
+  intervals, gasFactor, contractAt, periodSeries, contractReport, checkReading, pickReading, readingCandidates, toCsv,
+} from './lib.js';
+import { putPhoto, getPhoto, deletePhoto, clearPhotos, photoKeys, shrink, blobToDataUrl, dataUrlToBlob, localPhoto } from './photos.js';
+import { detectServer, isRemote, serverInfo, loadRemote, saveRemote, currentRev, api } from './store.js';
+
+const KEY = 'zaehlerstand-v1';
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const view = $('#view');
+const dialog = $('#dialog');
+const today = () => toDateStr(new Date());
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const numIn = (v) => (v == null || v === '' ? '' : String(round(v, 4)).replace('.', ','));
+
+// ---------- Daten ----------
+
+let state = loadLocal();
+const ui = { meter: state.meters[0]?.id, range: '12', mode: 'menge', table: false };
+
+function loadLocal() {
+  try { return normalizeState(JSON.parse(localStorage.getItem(KEY))); } catch { return normalizeState(null); }
+}
+function save() {
+  if (!isRemote()) {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { toast('Speichern nicht möglich – ist der Speicher voll?'); }
+    return;
+  }
+  saveRemote(state).then((r) => {
+    if (r.ok) return;
+    if (r.conflict) {
+      // Ein anderes Gerät hat inzwischen gespeichert: dessen Stand übernehmen
+      setState(r.data);
+      toast('Auf einem anderen Gerät wurde gerade etwas geändert – bitte die letzte Eingabe prüfen.');
+      if (!dialog.open) route();
+    } else toast(`Speichern auf dem Server fehlgeschlagen: ${r.error}`);
+  });
+}
+function setState(data) {
+  state = normalizeState(data);
+  if (!meterById(ui.meter)) ui.meter = state.meters[0].id;
+}
+
+/** Mit Server (Raspberry Pi): Daten von dort laden, beim ersten Mal die Daten aus diesem Browser übernehmen. */
+async function initStorage() {
+  if (!(await detectServer())) return;
+  try {
+    const data = await loadRemote();
+    const local = loadLocal();
+    if (!data && local.readings.length + local.contracts.length > 0
+      && confirm(`In diesem Browser sind ${local.readings.length} Zählerstände gespeichert. Auf den Server übernehmen?`)) {
+      for (const r of local.readings.filter((x) => x.photo)) {
+        try { const b = await localPhoto(r.id); if (b) await putPhoto(r.id, b); else r.photo = false; } catch { r.photo = false; }
+      }
+      state = local;
+      save();
+      toast('Daten auf den Server übernommen');
+    } else setState(data);
+  } catch (e) {
+    toast(`Server nicht erreichbar: ${e.message}`);
+  }
+}
+// Beim Zurückkehren zur App neuen Stand holen (falls auf einem anderen Gerät etwas eingetragen wurde)
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !isRemote() || dialog.open) return;
+  const before = currentRev();
+  try {
+    const data = await loadRemote();
+    if (currentRev() !== before) { setState(data); route(); }
+  } catch { /* offline */ }
+});
+const meterById = (id) => state.meters.find((m) => m.id === id);
+const currentMeter = () => meterById(ui.meter) || state.meters[0];
+const unitOf = (m) => TYPES[m.type].unit;
+const valueText = (m, v) => `${fmt(v, m.decimals)} ${unitOf(m)}`;
+
+// ---------- Hilfen für die Oberfläche ----------
+
+let toastTimer;
+function toast(text) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+
+function openDialog(html, onReady) {
+  $('#dialog-body').innerHTML = html;
+  dialog.showModal();
+  $$('[data-close]', dialog).forEach((b) => b.addEventListener('click', () => dialog.close()));
+  onReady?.($('#dialog-body'));
+}
+dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+
+function meterChips(selected, attr = 'data-meter') {
+  return `<div class="chips" role="tablist">${state.meters.map((m) => `
+    <button type="button" class="chip t-${m.type}" ${attr}="${esc(m.id)}" role="tab" aria-selected="${m.id === selected}">
+      <span aria-hidden="true">${TYPES[m.type].icon}</span> ${esc(m.name)}</button>`).join('')}</div>`;
+}
+function bindMeterChips(root, rerender) {
+  $$('[data-meter]', root).forEach((b) => b.addEventListener('click', () => { ui.meter = b.dataset.meter; rerender(); }));
+}
+
+// Tooltip für Diagramme: jedes Element mit data-tip zeigt beim Zeigen/Tippen seinen Text
+const tip = $('#tip');
+function showTip(el, x, y) {
+  tip.innerHTML = el.dataset.tip;
+  tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  tip.style.left = `${Math.min(window.innerWidth - r.width - 8, Math.max(8, x - r.width / 2))}px`;
+  tip.style.top = `${Math.max(8, y - r.height - 14)}px`;
+}
+document.addEventListener('pointerover', (e) => {
+  const el = e.target.closest?.('[data-tip]');
+  if (el) showTip(el, e.clientX, e.clientY); else tip.hidden = true;
+});
+document.addEventListener('pointermove', (e) => {
+  const el = e.target.closest?.('[data-tip]');
+  if (el) showTip(el, e.clientX, e.clientY);
+});
+document.addEventListener('scroll', () => { tip.hidden = true; }, true);
+
+// ---------- Navigation ----------
+
+const VIEWS = { erfassen: renderCapture, staende: renderList, auswertung: renderStats, vertraege: renderContracts, mehr: renderMore };
+function route() {
+  const tab = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'erfassen';
+  $$('.tabs a').forEach((a) => a.setAttribute('aria-current', a.dataset.tab === tab ? 'page' : 'false'));
+  tip.hidden = true;
+  VIEWS[tab]();
+}
+window.addEventListener('hashchange', route);
+
+// ---------- Erfassen ----------
+
+let capture = null; // { blob, canvas, rect }
+
+function renderCapture() {
+  const m = currentMeter();
+  const list = readingsOf(state, m.id);
+  const last = list[list.length - 1];
+  view.innerHTML = `
+    ${meterChips(m.id)}
+    <section class="card">
+      <h2>${TYPES[m.type].icon} ${esc(m.name)} ablesen${m.number ? ` <span class="muted small">Nr. ${esc(m.number)}</span>` : ''}</h2>
+      <p class="muted">${last ? `Letzter Stand: <b>${valueText(m, last.value)}</b> am ${formatDate(last.date)}` : 'Noch kein Zählerstand gespeichert.'}</p>
+
+      <div class="photo-actions">
+        <label class="btn primary big"><input type="file" accept="image/*" capture="environment" id="cam" hidden>📷 Foto vom Zähler</label>
+        <label class="btn"><input type="file" accept="image/*" id="gallery" hidden>🖼️ Aus Galerie</label>
+      </div>
+
+      <div id="cropbox" ${capture ? '' : 'hidden'}>
+        <p class="small muted">Rahmen über die <b>Ziffern des Zählerstands</b> ziehen, dann „Erkennen“ tippen.</p>
+        <div class="crop"><canvas id="crop"></canvas></div>
+        <div class="row">
+          <button type="button" class="btn" id="ocr">🔍 Zählerstand erkennen</button>
+          <button type="button" class="btn ghost" id="drop-photo">Foto entfernen</button>
+        </div>
+        <div id="ocr-status" class="small muted" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <form id="reading-form" autocomplete="off">
+        ${readingFields(m, { date: today(), value: null, reset: false, note: '' })}
+        <div id="check" class="check" aria-live="polite"></div>
+        <button class="btn primary big wide" type="submit">💾 Zählerstand speichern</button>
+      </form>
+    </section>`;
+
+  bindMeterChips(view, renderCapture);
+  const form = $('#reading-form');
+  const onFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const { blob, canvas } = await shrink(file);
+      capture = { blob, canvas, rect: defaultRect(canvas) };
+      $('#cropbox').hidden = false;
+      drawCrop();
+      bindCrop();
+      runOcr(m, form); // gleich versuchen – Rahmen lässt sich danach anpassen
+    } catch {
+      toast('Foto konnte nicht geladen werden.');
+    }
+  };
+  $('#cam').addEventListener('change', onFile);
+  $('#gallery').addEventListener('change', onFile);
+  if (capture) { drawCrop(); bindCrop(); }
+  $('#ocr').addEventListener('click', () => runOcr(m, form));
+  $('#drop-photo').addEventListener('click', () => { capture = null; renderCapture(); });
+  bindReadingFields(form, m, null);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const r = readFields(form, m);
+    const problems = checkReading(readingsOf(state, m.id), { ...r, id: '' });
+    if (problems.some((p) => p.level === 'error') && !confirm(`${problems.map((p) => p.text).join('\n')}\n\nTrotzdem speichern?`)) return;
+    const reading = { id: uid(), meterId: m.id, created: Date.now(), photo: false, ...r };
+    if (capture) {
+      try { await putPhoto(reading.id, capture.blob); reading.photo = true; } catch { toast('Foto konnte nicht gespeichert werden.'); }
+    }
+    state.readings.push(reading);
+    save();
+    capture = null;
+    toast(`${TYPES[m.type].name}: ${valueText(m, reading.value)} gespeichert`);
+    renderCapture();
+  });
+}
+
+function readingFields(m, r) {
+  return `
+    <div class="grid2">
+      <label>Zählerstand (${unitOf(m)})
+        <input name="value" inputmode="decimal" required placeholder="${fmt(12345.6789, m.decimals)}" value="${numIn(r.value)}" class="value-input">
+      </label>
+      <label>Datum
+        <input name="date" type="date" required value="${esc(r.date)}" max="${addDays(today(), 1)}">
+      </label>
+    </div>
+    <label class="check-line"><input type="checkbox" name="reset" ${r.reset ? 'checked' : ''}> Zählerwechsel – neuer Zähler, ab hier neu zählen</label>
+    <label>Notiz <input name="note" value="${esc(r.note)}" placeholder="optional"></label>`;
+}
+
+function readFields(form, m) {
+  const fd = new FormData(form);
+  return {
+    value: parseNumber(fd.get('value')),
+    date: fd.get('date') || today(),
+    reset: fd.get('reset') === 'on',
+    note: String(fd.get('note') || '').trim(),
+  };
+}
+
+/** Beim Tippen sofort zeigen: Verbrauch seit dem vorigen Stand und Warnungen. */
+function bindReadingFields(form, m, editId) {
+  const out = $('.check', form);
+  const update = () => {
+    const r = readFields(form, m);
+    const list = readingsOf(state, m.id).filter((x) => x.id !== editId);
+    if (r.value == null) { out.innerHTML = ''; return; }
+    const prev = [...list].reverse().find((x) => x.date <= r.date);
+    let html = '';
+    if (prev && !r.reset) {
+      const days = daysBetween(prev.date, r.date);
+      const delta = r.value - prev.value;
+      const energy = m.type === 'gas' ? delta * gasFactor(m, contractAt(contractsOf(state, m.id), r.date)) : null;
+      html += `<div class="delta"><span class="muted">Verbrauch seit ${formatDate(prev.date)} (${days} ${days === 1 ? 'Tag' : 'Tage'})</span>
+        <b>${delta >= 0 ? '+' : ''}${valueText(m, delta)}</b>${energy != null ? ` <span class="muted">≈ ${fmt(energy, 0)} kWh</span>` : ''}
+        ${days > 0 && delta >= 0 ? `<span class="muted">· ${fmt(delta / days, m.type === 'strom' ? 1 : 3)} ${unitOf(m)}/Tag</span>` : ''}</div>`;
+    }
+    const problems = checkReading(list, { ...r, id: editId || '' });
+    html += problems.map((p) => `<div class="msg ${p.level}">${p.level === 'error' ? '⛔' : '⚠️'} ${esc(p.text)}</div>`).join('');
+    if (!problems.length && prev) html += '<div class="msg ok">✓ Wert sieht plausibel aus</div>';
+    out.innerHTML = html;
+  };
+  form.addEventListener('input', update);
+  form.addEventListener('change', update);
+  update();
+}
+
+// --- Ausschnitt wählen ---
+
+function defaultRect(c) {
+  return { x: Math.round(c.width * 0.15), y: Math.round(c.height * 0.4), w: Math.round(c.width * 0.7), h: Math.round(c.height * 0.2) };
+}
+
+function drawCrop() {
+  const cv = $('#crop');
+  if (!cv || !capture) return;
+  const { canvas: img, rect } = capture;
+  cv.width = img.width;
+  cv.height = img.height;
+  const ctx = cv.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  ctx.fillStyle = 'rgba(0,0,0,.5)';
+  ctx.fillRect(0, 0, img.width, rect.y);
+  ctx.fillRect(0, rect.y + rect.h, img.width, img.height - rect.y - rect.h);
+  ctx.fillRect(0, rect.y, rect.x, rect.h);
+  ctx.fillRect(rect.x + rect.w, rect.y, img.width - rect.x - rect.w, rect.h);
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = Math.max(3, img.width / 250);
+  ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+}
+
+function bindCrop() {
+  const cv = $('#crop');
+  let start = null;
+  const pos = (e) => {
+    const b = cv.getBoundingClientRect();
+    return { x: ((e.clientX - b.left) / b.width) * cv.width, y: ((e.clientY - b.top) / b.height) * cv.height };
+  };
+  cv.addEventListener('pointerdown', (e) => { start = pos(e); cv.setPointerCapture(e.pointerId); e.preventDefault(); });
+  cv.addEventListener('pointermove', (e) => {
+    if (!start) return;
+    const p = pos(e);
+    const x = Math.max(0, Math.min(start.x, p.x));
+    const y = Math.max(0, Math.min(start.y, p.y));
+    const w = Math.min(cv.width - x, Math.abs(p.x - start.x));
+    const h = Math.min(cv.height - y, Math.abs(p.y - start.y));
+    if (w > 10 && h > 6) { capture.rect = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) }; drawCrop(); }
+  });
+  const end = () => { start = null; };
+  cv.addEventListener('pointerup', end);
+  cv.addEventListener('pointercancel', end);
+}
+
+async function runOcr(m, form) {
+  if (!capture) return;
+  const status = $('#ocr-status');
+  const btn = $('#ocr');
+  btn.disabled = true;
+  try {
+    const { readDigits } = await import('./ocr.js');
+    const results = await readDigits(capture.canvas, capture.rect, (text, p) => {
+      status.innerHTML = `${esc(text)} <progress max="1" value="${p || 0}"></progress>`;
+    });
+    const list = readingsOf(state, m.id);
+    const last = list.length ? list[list.length - 1].value : null;
+    let value = null;
+    for (const r of results) { value = pickReading(r.text, { decimals: m.decimals, last }); if (value != null) break; }
+    const others = [...new Set(results.flatMap((r) => readingCandidates(r.text, m.decimals).map((c) => c.value)))].filter((v) => v !== value);
+    if (value == null) {
+      status.innerHTML = '⚠️ Keine Ziffern erkannt. Rahmen enger um die Ziffern ziehen und nochmal versuchen – oder Wert eintippen.';
+    } else {
+      form.elements.value.value = numIn(value);
+      form.elements.value.dispatchEvent(new Event('input', { bubbles: true }));
+      status.innerHTML = `✓ Erkannt: <b>${fmt(value, m.decimals)}</b> – bitte mit dem Foto vergleichen und ggf. korrigieren.
+        ${others.length ? `<div class="alts">Andere Lesarten: ${others.slice(0, 4).map((v) => `<button type="button" class="link" data-alt="${v}">${fmt(v, m.decimals)}</button>`).join(' ')}</div>` : ''}`;
+      $$('[data-alt]', status).forEach((b) => b.addEventListener('click', () => {
+        form.elements.value.value = numIn(Number(b.dataset.alt));
+        form.elements.value.dispatchEvent(new Event('input', { bubbles: true }));
+      }));
+    }
+  } catch (e) {
+    status.textContent = `⚠️ ${e.message || 'Texterkennung fehlgeschlagen'} – Wert bitte eintippen.`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---------- Liste der Stände ----------
+
+function renderList() {
+  const m = currentMeter();
+  const rows = intervals(readingsOf(state, m.id)).reverse();
+  view.innerHTML = `
+    ${meterChips(m.id)}
+    <section class="card">
+      <h2>${TYPES[m.type].icon} ${esc(m.name)} – ${rows.length} ${rows.length === 1 ? 'Stand' : 'Stände'}</h2>
+      ${rows.length ? `<ul class="readings">${rows.map((r) => `
+        <li><button type="button" class="reading" data-edit="${esc(r.id)}">
+          <span class="r-date">${formatDate(r.date)}${r.photo ? ' <span title="mit Foto">📷</span>' : ''}</span>
+          <span class="r-value">${valueText(m, r.value)}</span>
+          <span class="r-delta muted small">${r.reset ? '🔄 Zählerwechsel' : r.delta == null ? 'erster Stand'
+            : `+${fmt(r.delta, m.decimals)} in ${r.days} T.${r.perDay != null ? ` · ${fmt(r.perDay, m.type === 'strom' ? 1 : 3)}/Tag` : ''}`}</span>
+          ${r.note ? `<span class="r-note small">${esc(r.note)}</span>` : ''}
+        </button></li>`).join('')}</ul>`
+        : `<p class="muted">Noch keine Stände. <a href="#erfassen">Jetzt ablesen</a></p>`}
+    </section>`;
+  bindMeterChips(view, renderList);
+  $$('[data-edit]').forEach((b) => b.addEventListener('click', () => editReading(b.dataset.edit)));
+}
+
+async function editReading(id) {
+  const r = state.readings.find((x) => x.id === id);
+  if (!r) return;
+  const m = meterById(r.meterId);
+  openDialog(`
+    <form id="edit-form" autocomplete="off">
+      <h2>${TYPES[m.type].icon} Stand bearbeiten</h2>
+      <div id="edit-photo" class="photo-view">${r.photo ? '<span class="muted small">Foto wird geladen …</span>' : ''}</div>
+      ${readingFields(m, r)}
+      <div class="check"></div>
+      <div class="row end">
+        <button type="button" class="btn danger ghost" id="del">Löschen</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Abbrechen</button>
+        <button class="btn primary" type="submit">Speichern</button>
+      </div>
+    </form>`, async (root) => {
+    const form = $('#edit-form', root);
+    bindReadingFields(form, m, r.id);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const v = readFields(form, m);
+      if (v.value == null) return toast('Bitte einen Zählerstand eingeben.');
+      Object.assign(r, v);
+      state.readings = state.readings.slice();
+      save();
+      dialog.close();
+      route();
+    });
+    $('#del', root).addEventListener('click', async () => {
+      if (!confirm(`Stand vom ${formatDate(r.date)} löschen?`)) return;
+      state.readings = state.readings.filter((x) => x.id !== r.id);
+      save();
+      if (r.photo) deletePhoto(r.id).catch(() => {});
+      dialog.close();
+      route();
+    });
+    if (r.photo) {
+      try {
+        const blob = await getPhoto(r.id);
+        const box = $('#edit-photo', root);
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          box.innerHTML = `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="Foto vom Zählerstand ${formatDate(r.date)}"></a>`;
+        } else box.innerHTML = '<span class="muted small">Foto nicht mehr vorhanden.</span>';
+      } catch { /* egal */ }
+    }
+  });
+}
+
+// ---------- Auswertung ----------
+
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+function renderStats() {
+  const m = currentMeter();
+  const series = cumulative(readingsOf(state, m.id));
+  const contracts = contractsOf(state, m.id);
+  const isGas = m.type === 'gas';
+  if (ui.mode === 'kwh' && !isGas) ui.mode = 'menge';
+  const unit = ui.mode === 'kosten' ? '€' : ui.mode === 'kwh' ? 'kWh' : unitOf(m);
+  const decimals = ui.mode === 'kosten' ? 2 : unit === 'kWh' ? 0 : m.type === 'strom' ? 0 : 1;
+  // Menge eines Zeitraums umrechnen: m³ → kWh (Gas) bzw. → € mit dem jeweils gültigen Vertrag
+  const convert = (p) => {
+    if (p.amount == null) return null;
+    const mid = addDays(p.start, Math.floor(daysBetween(p.start, p.end) / 2));
+    const c = contractAt(contracts, mid);
+    if (ui.mode === 'kwh') return p.amount * gasFactor(m, c);
+    if (ui.mode === 'kosten') {
+      if (!c) return null;
+      const energy = isGas ? p.amount * gasFactor(m, c) : p.amount;
+      const price = m.type === 'wasser' ? c.price : c.price / 100;
+      return energy * price + c.basePrice * p.share * (daysBetween(p.start, p.end) / 30.4375);
+    }
+    return p.amount;
+  };
+
+  const t = today();
+  const from = ui.range === 'all' ? undefined : addMonths(`${t.slice(0, 7)}-01`, -(Number(ui.range) - 1));
+  const months = series.length >= 2 ? periodSeries(series, { from, to: series[series.length - 1].date }) : [];
+  const years = series.length >= 2 ? periodSeries(series, { unit: 'year' }) : [];
+  const monthData = months.map((p) => ({ ...p, v: convert(p) }));
+  const yearData = years.map((p) => ({ ...p, v: convert(p) }));
+
+  const rate = dailyRate(series);
+  const last365 = series.length >= 2 ? consumption(series, addDays(series[series.length - 1].date, -365), series[series.length - 1].date) : null;
+  const toUnit = (a) => (a == null ? null : ui.mode === 'kwh' ? a * gasFactor(m, contractAt(contracts, t)) : a);
+  const yearNow = t.slice(0, 4);
+  const sameRangeNow = consumption(series, `${yearNow}-01-01`, series.length ? series[series.length - 1].date : t);
+  const lastDate = series.length ? series[series.length - 1].date : null;
+  const sameRangePrev = lastDate ? consumption(series, `${yearNow - 1}-01-01`, addDays(lastDate, -365)) : null;
+  const kpiUnit = ui.mode === 'kwh' ? 'kWh' : unitOf(m);
+  const kpiDec = kpiUnit === 'kWh' ? 0 : 1;
+  const change = sameRangeNow != null && sameRangePrev ? (sameRangeNow / sameRangePrev - 1) * 100 : null;
+
+  view.innerHTML = `
+    ${meterChips(m.id)}
+    <div class="filters">
+      <div class="seg" role="group" aria-label="Zeitraum">
+        ${[['12', '12 Monate'], ['24', '24 Monate'], ['all', 'Alles']].map(([k, l]) => `<button type="button" data-range="${k}" aria-pressed="${ui.range === k}">${l}</button>`).join('')}
+      </div>
+      <div class="seg" role="group" aria-label="Einheit">
+        <button type="button" data-mode="menge" aria-pressed="${ui.mode === 'menge'}">${unitOf(m)}</button>
+        ${isGas ? `<button type="button" data-mode="kwh" aria-pressed="${ui.mode === 'kwh'}">kWh</button>` : ''}
+        <button type="button" data-mode="kosten" aria-pressed="${ui.mode === 'kosten'}">€</button>
+      </div>
+    </div>
+    ${series.length < 2 ? `<section class="card"><p class="muted">Für eine Auswertung werden mindestens zwei Zählerstände gebraucht.
+      <a href="#erfassen">Zählerstand erfassen</a></p></section>` : `
+    <div class="kpis">
+      <div class="kpi"><span class="k-label">Letzte 12 Monate</span><span class="k-value">${fmt(toUnit(last365), kpiDec)}<small> ${kpiUnit}</small></span>
+        <span class="k-sub muted">${last365 == null ? 'noch nicht genug Daten' : 'gemessen'}</span></div>
+      <div class="kpi"><span class="k-label">Ø pro Tag</span><span class="k-value">${fmt(toUnit(rate), kpiUnit === 'kWh' ? 1 : 3)}<small> ${kpiUnit}</small></span>
+        <span class="k-sub muted">≈ ${fmt(toUnit(rate) * 30.4375, kpiDec)} pro Monat</span></div>
+      <div class="kpi"><span class="k-label">${yearNow} bisher</span><span class="k-value">${fmt(toUnit(sameRangeNow), kpiDec)}<small> ${kpiUnit}</small></span>
+        <span class="k-sub muted">${change == null ? 'kein Vorjahresvergleich' : `${Math.abs(change) < 0.5 ? '±' : change > 0 ? '▲' : '▼'} ${fmt(Math.abs(change), 0)} % zum Vorjahreszeitraum`}</span></div>
+    </div>
+    <section class="card">
+      <div class="card-head"><h2>Verbrauch je Monat <span class="muted small">in ${unit}</span></h2>
+        <button type="button" class="btn ghost small" id="toggle-table">${ui.table ? '📊 Diagramm' : '▤ Tabelle'}</button></div>
+      ${ui.mode === 'kosten' && !contracts.length ? '<p class="msg warn">Für Kosten bitte unter „Verträge“ einen Vertrag mit Preisen anlegen.</p>' : ''}
+      ${ui.table ? periodTable(monthData, unit, decimals) : barChart(monthData, { unit, decimals, color: `--c-${m.type}` })}
+      <p class="small muted">Zwischen zwei Ablesungen wird gleichmäßiger Verbrauch angenommen. Hellere Balken: Monat nur teilweise durch Zählerstände abgedeckt.</p>
+    </section>
+    <section class="card">
+      <h2>Verbrauch je Jahr <span class="muted small">in ${unit}</span></h2>
+      ${ui.table ? periodTable(yearData, unit, decimals) : barChart(yearData, { unit, decimals, color: `--c-${m.type}`, wide: true })}
+    </section>
+    <section class="card">
+      <h2>Zählerstand <span class="muted small">in ${unitOf(m)}</span></h2>
+      ${lineChart(readingsOf(state, m.id), m)}
+    </section>`}`;
+
+  bindMeterChips(view, renderStats);
+  $$('[data-range]').forEach((b) => b.addEventListener('click', () => { ui.range = b.dataset.range; renderStats(); }));
+  $$('[data-mode]').forEach((b) => b.addEventListener('click', () => { ui.mode = b.dataset.mode; renderStats(); }));
+  $('#toggle-table')?.addEventListener('click', () => { ui.table = !ui.table; renderStats(); });
+}
+
+function periodTable(data, unit, decimals) {
+  return `<div class="table-wrap"><table><thead><tr><th>Zeitraum</th><th class="num">Verbrauch (${unit})</th><th class="num">gemessen</th></tr></thead>
+    <tbody>${data.map((p) => `<tr><td>${esc(p.label)}</td><td class="num">${fmt(p.v, decimals)}</td><td class="num">${fmt(p.share * 100, 0)} %</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function niceMax(v) {
+  if (!(v > 0)) return 1;
+  const p = 10 ** Math.floor(Math.log10(v));
+  return [1, 2, 2.5, 5, 10].map((f) => f * p).find((x) => x >= v);
+}
+
+function barChart(data, { unit, decimals, color, wide = false }) {
+  if (!data.length) return '<p class="muted">Keine Daten im Zeitraum.</p>';
+  const W = 640;
+  const H = 220;
+  const padL = 48;
+  const padB = 26;
+  const padT = 10;
+  const max = niceMax(Math.max(0, ...data.map((d) => d.v || 0)));
+  const slot = (W - padL) / data.length;
+  const bw = Math.max(4, Math.min(wide ? 64 : 36, slot - 2));
+  const y = (v) => padT + (H - padT - padB) * (1 - v / max);
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => max * f);
+  const every = Math.ceil(data.length / 12);
+  const fill = `var(${color})`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Balkendiagramm Verbrauch in ${unit}">
+    ${ticks.map((v) => `<line x1="${padL}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="grid"/>
+      <text x="${padL - 6}" y="${y(v) + 4}" class="axis" text-anchor="end">${fmt(v, v >= 100 || decimals === 0 ? 0 : decimals)}</text>`).join('')}
+    ${data.map((d, i) => {
+      const x = padL + i * slot + (slot - bw) / 2;
+      const label = i % every === 0 ? `<text x="${x + bw / 2}" y="${H - 8}" class="axis" text-anchor="middle">${esc(d.label)}</text>` : '';
+      const tipText = `<b>${esc(d.label)}</b><br>${d.v == null ? 'keine Daten' : `${fmt(d.v, decimals)} ${unit}`}${d.v != null && d.share < 0.999 ? `<br><span>nur ${fmt(d.share * 100, 0)} % des Zeitraums gemessen</span>` : ''}`;
+      const hit = `<rect x="${padL + i * slot}" y="${padT}" width="${slot}" height="${H - padT - padB}" fill="transparent" data-tip="${esc(tipText)}"/>`;
+      if (d.v == null || d.v <= 0) return label + hit;
+      const top = y(d.v);
+      const h = Math.max(1, y(0) - top);
+      const r = Math.min(4, bw / 2, h);
+      // oben abgerundet, unten gerade auf der Grundlinie
+      const path = `M${x},${y(0)} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${y(0)} Z`;
+      return `<path d="${path}" fill="${fill}" ${d.share < 0.999 ? 'fill-opacity=".45"' : ''}/>${label}${hit}`;
+    }).join('')}
+    <line x1="${padL}" x2="${W}" y1="${y(0)}" y2="${y(0)}" class="base"/>
+  </svg>`;
+}
+
+function lineChart(readings, m) {
+  if (readings.length < 2) return '<p class="muted">Mindestens zwei Stände nötig.</p>';
+  const W = 640;
+  const H = 200;
+  const padL = 64;
+  const padB = 26;
+  const padT = 10;
+  const d0 = readings[0].date;
+  const span = Math.max(1, daysBetween(d0, readings[readings.length - 1].date));
+  const vals = readings.map((r) => r.value);
+  let lo = Math.min(...vals);
+  let hi = Math.max(...vals);
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const x = (r) => padL + ((W - padL - 8) * daysBetween(d0, r.date)) / span;
+  const y = (v) => padT + (H - padT - padB) * (1 - (v - lo) / (hi - lo));
+  // Linie bei Zählerwechsel unterbrechen
+  let path = '';
+  readings.forEach((r, i) => { path += `${i === 0 || r.reset ? 'M' : 'L'}${x(r).toFixed(1)},${y(r.value).toFixed(1)} `; });
+  const ticks = [0, 0.5, 1].map((f) => lo + (hi - lo) * f);
+  const labels = [readings[0], readings[Math.floor(readings.length / 2)], readings[readings.length - 1]];
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Verlauf des Zählerstands">
+    ${ticks.map((v) => `<line x1="${padL}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="grid"/>
+      <text x="${padL - 6}" y="${y(v) + 4}" class="axis" text-anchor="end">${fmt(v, 0)}</text>`).join('')}
+    ${labels.map((r, i) => `<text x="${x(r)}" y="${H - 8}" class="axis" text-anchor="${['start', 'middle', 'end'][i]}">${formatDate(r.date, { short: true })}</text>`).join('')}
+    <path d="${path}" fill="none" stroke="var(--c-${m.type})" stroke-width="2" stroke-linejoin="round"/>
+    ${readings.map((r) => `<circle cx="${x(r)}" cy="${y(r.value)}" r="4" fill="var(--c-${m.type})" stroke="var(--surface)" stroke-width="2"/>
+      <circle cx="${x(r)}" cy="${y(r.value)}" r="14" fill="transparent" data-tip="${esc(`<b>${formatDate(r.date)}</b><br>${valueText(m, r.value)}${r.reset ? '<br>Zählerwechsel' : ''}`)}"/>`).join('')}
+  </svg>`;
+}
+
+// ---------- Verträge ----------
+
+function renderContracts() {
+  const t = today();
+  view.innerHTML = `
+    <div class="row between"><h2 class="page-title">Verträge</h2>
+      <button type="button" class="btn primary" id="add-contract">+ Vertrag</button></div>
+    ${state.meters.map((m) => {
+      const cs = contractsOf(state, m.id);
+      const series = cumulative(readingsOf(state, m.id));
+      return `<section class="card">
+        <h2>${TYPES[m.type].icon} ${esc(m.name)}</h2>
+        ${cs.length ? cs.map((c) => contractCard(m, c, contractReport(m, c, series, t))).join('') : '<p class="muted small">Noch kein Vertrag.</p>'}
+      </section>`;
+    }).join('')}`;
+  $('#add-contract').addEventListener('click', () => editContract(null));
+  $$('[data-edit-contract]').forEach((b) => b.addEventListener('click', () => editContract(b.dataset.editContract)));
+  $$('[data-follow]').forEach((b) => b.addEventListener('click', () => editContract(null, b.dataset.follow)));
+}
+
+function contractCard(m, c, rep) {
+  const energyUnit = TYPES[m.type].energy;
+  const statusText = { future: 'beginnt am ' + formatDate(c.start), ended: 'beendet', running: `noch ${rep.daysLeft} Tage` }[rep.status];
+  const balance = rep.balance;
+  const balanceHtml = balance == null ? '<span class="muted">– (Zählerstände fehlen)</span>'
+    : balance >= 0 ? `<b class="good">≈ ${fmtEuro(balance)} Guthaben</b>` : `<b class="bad">≈ ${fmtEuro(-balance)} Nachzahlung</b>`;
+  const priceText = m.type === 'wasser' ? `${fmt(c.price, 2)} €/m³` : `${fmt(c.price, 2)} ct/kWh`;
+  const soon = rep.status === 'running' && rep.daysLeft <= 90;
+  return `<article class="contract">
+    <div class="row between">
+      <div><b>${esc(c.provider || 'Vertrag')}</b>${c.tariff ? ` <span class="muted">· ${esc(c.tariff)}</span>` : ''}
+        <div class="small muted">${formatDate(c.start)} – ${formatDate(c.end)} · ${rep.months} Monate · ${statusText}</div></div>
+      <button type="button" class="btn ghost small" data-edit-contract="${esc(c.id)}">Bearbeiten</button>
+    </div>
+    <div class="progress" aria-label="Laufzeit ${fmt(rep.progress * 100, 0)} % vergangen"><span style="width:${(rep.progress * 100).toFixed(1)}%"></span></div>
+    ${soon ? `<p class="msg warn">⏰ Vertrag endet in ${rep.daysLeft} Tagen${c.notice ? ` – Kündigungsfrist: ${esc(c.notice)}` : ''}.</p>` : ''}
+    <dl class="facts">
+      <div><dt>Arbeitspreis</dt><dd>${priceText}</dd></div>
+      <div><dt>Grundpreis</dt><dd>${fmtEuro(c.basePrice)} / Monat</dd></div>
+      <div><dt>Abschlag</dt><dd>${fmtEuro(c.advance)} / Monat</dd></div>
+      ${m.type === 'gas' ? `<div><dt>Umrechnung</dt><dd>${fmt(rep.factor, 4)} kWh/m³</dd></div>` : ''}
+    </dl>
+    <dl class="facts report">
+      <div><dt>Verbrauch bisher</dt><dd>${fmt(rep.untilTodayEnergy, energyUnit === 'kWh' ? 0 : 1)} ${energyUnit}
+        ${m.type === 'gas' && rep.untilToday != null ? `<span class="muted small">(${fmt(rep.untilToday, 1)} m³)</span>` : ''}</dd></div>
+      <div><dt>Kosten bisher</dt><dd>${fmtEuro(rep.costSoFar)}</dd></div>
+      <div><dt>Abschläge bisher</dt><dd>${fmtEuro(rep.paidSoFar)}</dd></div>
+      <div><dt>Prognose Verbrauch</dt><dd>${fmt(rep.projectedEnergy, energyUnit === 'kWh' ? 0 : 1)} ${energyUnit}</dd></div>
+      <div><dt>Prognose Kosten</dt><dd>${fmtEuro(rep.projectedCost)}</dd></div>
+      <div><dt>Abschläge gesamt</dt><dd>${fmtEuro(rep.advanceTotal)}</dd></div>
+      <div class="span"><dt>Voraussichtlich zum Vertragsende</dt><dd>${balanceHtml}</dd></div>
+      ${rep.suggestedAdvance != null && Math.abs(rep.suggestedAdvance - c.advance) >= 5 ? `<div class="span"><dt>Passender Abschlag</dt><dd>${fmtEuro(rep.suggestedAdvance)} / Monat</dd></div>` : ''}
+    </dl>
+    ${rep.measuredTo ? `<p class="small muted">Gemessen vom ${formatDate(rep.measuredFrom)} bis ${formatDate(rep.measuredTo)}, Rest geschätzt (Vorjahr bzw. Durchschnitt).</p>` : ''}
+    ${rep.status !== 'future' ? `<button type="button" class="link small" data-follow="${esc(c.id)}">+ Folgevertrag ab ${formatDate(addDays(c.end, 1))}</button>` : ''}
+  </article>`;
+}
+
+function editContract(id, followId) {
+  const existing = id ? state.contracts.find((c) => c.id === id) : null;
+  const base = followId ? state.contracts.find((c) => c.id === followId) : null;
+  const meter = meterById(existing?.meterId || base?.meterId) || currentMeter();
+  const start = existing?.start || (base ? addDays(base.end, 1) : `${today().slice(0, 7)}-01`);
+  const c = existing || {
+    meterId: meter.id, provider: base?.provider || '', tariff: '', customerNo: base?.customerNo || '', start,
+    end: addDays(addMonths(start, 12), -1), price: base?.price ?? '', basePrice: base?.basePrice ?? '', advance: base?.advance ?? '',
+    factor: base?.factor ?? null, notice: base?.notice || '', note: '',
+  };
+  openDialog(`
+    <form id="contract-form" autocomplete="off">
+      <h2>${existing ? 'Vertrag bearbeiten' : 'Neuer Vertrag'}</h2>
+      <label>Zähler
+        <select name="meterId">${state.meters.map((m) => `<option value="${esc(m.id)}" ${m.id === c.meterId ? 'selected' : ''}>${TYPES[m.type].icon} ${esc(m.name)}</option>`).join('')}</select>
+      </label>
+      <div class="grid2">
+        <label>Anbieter <input name="provider" value="${esc(c.provider)}" placeholder="z. B. Stadtwerke"></label>
+        <label>Tarif <input name="tariff" value="${esc(c.tariff)}" placeholder="optional"></label>
+      </div>
+      <label>Kunden-/Vertragsnummer <input name="customerNo" value="${esc(c.customerNo)}" placeholder="optional"></label>
+      <fieldset><legend>Laufzeit</legend>
+        <div class="grid3">
+          <label>von <input type="date" name="start" required value="${esc(c.start)}"></label>
+          <label>bis <input type="date" name="end" required value="${esc(c.end)}"></label>
+          <label>Monate <input name="months" inputmode="numeric" value="${monthsBetween(c.start, c.end)}"></label>
+        </div>
+        <label>Kündigungsfrist <input name="notice" value="${esc(c.notice)}" placeholder="z. B. 1 Monat zum Laufzeitende"></label>
+      </fieldset>
+      <fieldset><legend>Preise</legend>
+        <div class="grid3">
+          <label>Arbeitspreis <span class="unit" data-price-unit></span><input name="price" inputmode="decimal" required value="${numIn(c.price)}"></label>
+          <label>Grundpreis <span class="unit">€/Monat</span><input name="basePrice" inputmode="decimal" value="${numIn(c.basePrice)}"></label>
+          <label>Abschlag <span class="unit">€/Monat</span><input name="advance" inputmode="decimal" value="${numIn(c.advance)}"></label>
+        </div>
+        <p class="small muted">Grundpreis pro Jahr? Einfach „/12“ dahinter schreiben, z. B. <code>150/12</code>.</p>
+        <div data-gas>
+          <label>Umrechnungsfaktor Gas <span class="unit">kWh je m³</span>
+            <input name="factor" inputmode="decimal" value="${numIn(c.factor)}" placeholder="leer = Wert des Zählers (${fmt(meter.factor || DEFAULT_GAS_FACTOR, 4)})"></label>
+          <p class="small muted">Steht auf der Gasrechnung: <b>Brennwert × Zustandszahl</b>, z. B. 11,2 × 0,9636 = 10,79. Auch als Rechnung eingebbar: <code>11,2*0,9636</code>.</p>
+        </div>
+      </fieldset>
+      <label>Notiz <input name="note" value="${esc(c.note)}" placeholder="optional"></label>
+      <div class="row end">
+        ${existing ? '<button type="button" class="btn danger ghost" id="del-contract">Löschen</button>' : ''}
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Abbrechen</button>
+        <button class="btn primary" type="submit">Speichern</button>
+      </div>
+    </form>`, (root) => {
+    const form = $('#contract-form', root);
+    const el = form.elements;
+    const syncType = () => {
+      const m = meterById(el.meterId.value);
+      $('[data-price-unit]', form).textContent = TYPES[m.type].priceUnit;
+      $('[data-gas]', form).hidden = m.type !== 'gas';
+    };
+    syncType();
+    el.meterId.addEventListener('change', syncType);
+    el.months.addEventListener('input', () => {
+      const n = parseInt(el.months.value, 10);
+      if (n > 0 && el.start.value) el.end.value = addDays(addMonths(el.start.value, n), -1);
+    });
+    const syncMonths = () => { if (el.start.value && el.end.value && el.end.value >= el.start.value) el.months.value = monthsBetween(el.start.value, el.end.value); };
+    el.end.addEventListener('change', syncMonths);
+    el.start.addEventListener('change', () => {
+      const n = parseInt(el.months.value, 10);
+      if (n > 0 && el.start.value) el.end.value = addDays(addMonths(el.start.value, n), -1);
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const data = {
+        meterId: fd.get('meterId'), provider: fd.get('provider').trim(), tariff: fd.get('tariff').trim(),
+        customerNo: fd.get('customerNo').trim(), start: fd.get('start'), end: fd.get('end'),
+        price: calc(fd.get('price')) ?? 0, basePrice: calc(fd.get('basePrice')) ?? 0, advance: calc(fd.get('advance')) ?? 0,
+        factor: calc(fd.get('factor')), notice: fd.get('notice').trim(), note: fd.get('note').trim(),
+      };
+      if (data.end < data.start) return toast('Das Ende liegt vor dem Beginn.');
+      if (meterById(data.meterId).type !== 'gas') data.factor = null;
+      if (existing) Object.assign(existing, data);
+      else state.contracts.push({ id: uid(), ...data });
+      save();
+      dialog.close();
+      route();
+    });
+    $('#del-contract', root)?.addEventListener('click', () => {
+      if (!confirm('Vertrag löschen?')) return;
+      state.contracts = state.contracts.filter((x) => x.id !== existing.id);
+      save();
+      dialog.close();
+      route();
+    });
+  });
+}
+
+/** Zahl oder einfache Rechnung (×, /, *) lesen: „150/12“, „11,2*0,95“. */
+function calc(input) {
+  const s = String(input ?? '').trim();
+  if (!s) return null;
+  const parts = s.split(/([*×x/:])/);
+  let v = parseNumber(parts[0]);
+  for (let i = 1; i < parts.length && v != null; i += 2) {
+    const n = parseNumber(parts[i + 1]);
+    if (n == null) return null;
+    v = parts[i] === '/' || parts[i] === ':' ? (n ? v / n : null) : v * n;
+  }
+  return v == null ? null : round(v, 5);
+}
+
+// ---------- Zähler & Daten ----------
+
+function renderMore() {
+  view.innerHTML = `
+    <div class="row between"><h2 class="page-title">Zähler</h2>
+      <button type="button" class="btn primary" id="add-meter">+ Zähler</button></div>
+    <section class="card">
+      <ul class="meters">${state.meters.map((m) => {
+        const n = state.readings.filter((r) => r.meterId === m.id).length;
+        return `<li><button type="button" class="meter-row" data-edit-meter="${esc(m.id)}">
+          <span class="m-ico t-${m.type}" aria-hidden="true">${TYPES[m.type].icon}</span>
+          <span><b>${esc(m.name)}</b><br><span class="small muted">${TYPES[m.type].name} · ${unitOf(m)}${m.number ? ` · Nr. ${esc(m.number)}` : ''}${m.type === 'gas' ? ` · ${fmt(m.factor, 4)} kWh/m³` : ''} · ${n} Stände</span></span>
+          <span class="muted">›</span></button></li>`;
+      }).join('')}</ul>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>🔔 Benachrichtigung</h2>
+        <button type="button" class="btn small" id="notify-test">Testen</button></div>
+      <p class="small muted">${isRemote() ? (serverInfo()?.homeAssistant
+        ? 'Test-Benachrichtigung über Home Assistant an die Companion App schicken – sofort oder zu einer bestimmten Zeit.'
+        : 'Der Server läuft, ist aber nicht mit Home Assistant verbunden (siehe Anleitung).')
+        : 'Benachrichtigungen an die Home-Assistant-App gehen nur, wenn die App auf dem Raspberry Pi läuft.'}</p>
+    </section>
+
+    <section class="card">
+      <h2>Daten</h2>
+      <p class="small muted">${isRemote()
+        ? 'Daten und Fotos liegen auf dem Raspberry Pi – für alle Geräte gleich und im Home-Assistant-Backup enthalten.'
+        : 'Alle Daten und Fotos bleiben nur auf diesem Gerät. Regelmäßig eine Sicherung speichern!'}</p>
+      <div class="stack">
+        <button type="button" class="btn" id="backup">💾 Sicherung speichern (mit Fotos)</button>
+        <button type="button" class="btn" id="backup-small">💾 Sicherung ohne Fotos</button>
+        <label class="btn"><input type="file" accept="application/json,.json" id="restore" hidden>📂 Sicherung laden</label>
+        <button type="button" class="btn" id="csv">📄 Zählerstände als CSV (Excel)</button>
+        <button type="button" class="btn danger ghost" id="wipe">Alle Daten löschen</button>
+      </div>
+      <p id="storage" class="small muted"></p>
+    </section>
+
+    <section class="card">
+      <h2>Als App installieren</h2>
+      <p class="small">iPhone: in Safari <b>Teilen → Zum Home-Bildschirm</b>. Android: im Chrome-Menü <b>App installieren</b>.
+        Die Texterkennung wird beim ersten Mal geladen (ca. 4 MB) und funktioniert danach auch offline.</p>
+    </section>`;
+
+  $('#notify-test').addEventListener('click', openNotifyTest);
+  $('#add-meter').addEventListener('click', () => editMeter(null));
+  $$('[data-edit-meter]').forEach((b) => b.addEventListener('click', () => editMeter(b.dataset.editMeter)));
+  $('#backup').addEventListener('click', () => backup(true));
+  $('#backup-small').addEventListener('click', () => backup(false));
+  $('#restore').addEventListener('change', restore);
+  $('#csv').addEventListener('click', () => download(`zaehlerstaende-${today()}.csv`, `﻿${toCsv(state)}`, 'text/csv'));
+  $('#wipe').addEventListener('click', async () => {
+    if (!confirm(`Wirklich alle Zählerstände, Verträge und Fotos löschen?${isRemote() ? ' Das gilt für alle Geräte.' : ''}`)) return;
+    state = normalizeState(null);
+    ui.meter = state.meters[0].id;
+    save();
+    await clearPhotos().catch(() => {});
+    renderMore();
+    toast('Alle Daten gelöscht');
+  });
+  navigator.storage?.estimate?.().then(({ usage }) => {
+    if (usage != null) $('#storage').textContent = `Belegter Speicher: ${fmt(usage / 1048576, 1)} MB`;
+  }).catch(() => {});
+}
+
+function editMeter(id) {
+  const m = id ? meterById(id) : { type: 'strom', name: '', number: '', decimals: 1, factor: DEFAULT_GAS_FACTOR, note: '' };
+  const used = id && (state.readings.some((r) => r.meterId === id) || state.contracts.some((c) => c.meterId === id));
+  openDialog(`
+    <form id="meter-form" autocomplete="off">
+      <h2>${id ? 'Zähler bearbeiten' : 'Neuer Zähler'}</h2>
+      <label>Art
+        <select name="type" ${used ? 'disabled' : ''}>${TYPE_IDS.map((t) => `<option value="${t}" ${t === m.type ? 'selected' : ''}>${TYPES[t].icon} ${TYPES[t].name} (${TYPES[t].unit})</option>`).join('')}</select>
+      </label>
+      <div class="grid2">
+        <label>Name <input name="name" value="${esc(m.name)}" placeholder="z. B. Strom Wohnung"></label>
+        <label>Zählernummer <input name="number" value="${esc(m.number)}" placeholder="optional"></label>
+      </div>
+      <label>Nachkommastellen am Zähler <span class="unit">(rote Ziffern / nach dem Komma)</span>
+        <input name="decimals" type="number" min="0" max="4" value="${m.decimals}"></label>
+      <div data-gas>
+        <label>Umrechnungsfaktor <span class="unit">kWh je m³ = Brennwert × Zustandszahl</span>
+          <input name="factor" inputmode="decimal" value="${numIn(m.factor)}"></label>
+        <div class="grid2">
+          <label>Brennwert <span class="unit">kWh/m³</span><input name="brennwert" inputmode="decimal" placeholder="z. B. 11,2"></label>
+          <label>Zustandszahl<input name="zustand" inputmode="decimal" placeholder="z. B. 0,9636"></label>
+        </div>
+        <p class="small muted">Beide Werte stehen auf der Gasrechnung. Gilt, wenn im Vertrag kein eigener Faktor eingetragen ist.</p>
+      </div>
+      <label>Notiz <input name="note" value="${esc(m.note)}" placeholder="z. B. Keller, links"></label>
+      <div class="row end">
+        ${id && state.meters.length > 1 ? '<button type="button" class="btn danger ghost" id="del-meter">Löschen</button>' : ''}
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Abbrechen</button>
+        <button class="btn primary" type="submit">Speichern</button>
+      </div>
+    </form>`, (root) => {
+    const form = $('#meter-form', root);
+    const el = form.elements;
+    const syncType = () => {
+      $('[data-gas]', form).hidden = el.type.value !== 'gas';
+      if (!id) el.decimals.value = TYPES[el.type.value].decimals;
+    };
+    syncType();
+    el.type.addEventListener('change', syncType);
+    const syncFactor = () => {
+      const b = parseNumber(el.brennwert.value);
+      const z = parseNumber(el.zustand.value);
+      if (b && z) el.factor.value = numIn(round(b * z, 4));
+    };
+    el.brennwert.addEventListener('input', syncFactor);
+    el.zustand.addEventListener('input', syncFactor);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const type = used ? m.type : el.type.value;
+      const data = {
+        type,
+        name: el.name.value.trim() || TYPES[type].name,
+        number: el.number.value.trim(),
+        decimals: Math.min(4, Math.max(0, parseInt(el.decimals.value, 10) || 0)),
+        factor: type === 'gas' ? calc(el.factor.value) || DEFAULT_GAS_FACTOR : null,
+        note: el.note.value.trim(),
+      };
+      if (id) Object.assign(m, data);
+      else { const nm = { id: uid(), ...data }; state.meters.push(nm); ui.meter = nm.id; }
+      save();
+      dialog.close();
+      renderMore();
+    });
+    $('#del-meter', root)?.addEventListener('click', () => {
+      const n = state.readings.filter((r) => r.meterId === id).length;
+      if (!confirm(`Zähler „${m.name}“${n ? ` mit ${n} Ständen und allen Verträgen` : ''} löschen?`)) return;
+      state.readings.filter((r) => r.meterId === id && r.photo).forEach((r) => deletePhoto(r.id).catch(() => {}));
+      state.meters = state.meters.filter((x) => x.id !== id);
+      state.readings = state.readings.filter((r) => r.meterId !== id);
+      state.contracts = state.contracts.filter((c) => c.meterId !== id);
+      if (ui.meter === id) ui.meter = state.meters[0].id;
+      save();
+      dialog.close();
+      renderMore();
+    });
+  });
+}
+
+// ---------- Benachrichtigung testen ----------
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const timeStr = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+const STATUS = { planned: '⏳ geplant', sent: '✅ gesendet', failed: '⛔ fehlgeschlagen' };
+
+async function openNotifyTest() {
+  const soon = new Date(Date.now() + 2 * 60e3);
+  openDialog(`
+    <form id="notify-form" autocomplete="off">
+      <h2>🔔 Benachrichtigung testen</h2>
+      ${isRemote() ? '' : '<p class="msg warn">Diese Funktion braucht den Server auf dem Raspberry Pi (Home-Assistant-Add-on).</p>'}
+      <label>Gerät (Home Assistant Companion App)
+        <select name="service" required><option value="">wird geladen …</option></select>
+      </label>
+      <div class="grid2">
+        <label>Datum <input type="date" name="date" required value="${toDateStr(soon)}"></label>
+        <label>Uhrzeit <input type="time" name="time" required value="${timeStr(soon)}"></label>
+      </div>
+      <label>Titel <input name="title" value="ZählerStand"></label>
+      <label>Text <input name="message" value="Test-Benachrichtigung – es klappt! 🎉"></label>
+      <div id="notify-msg" aria-live="polite"></div>
+      <div class="row end">
+        <button type="button" class="btn" id="notify-now">Jetzt senden</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Schließen</button>
+        <button type="submit" class="btn primary">Planen</button>
+      </div>
+      <h3 class="small">Verlauf</h3>
+      <ul id="notify-jobs" class="jobs"><li class="muted small">–</li></ul>
+    </form>`, async (root) => {
+    const form = $('#notify-form', root);
+    const msg = $('#notify-msg', root);
+    const show = (text, level = 'ok') => { msg.innerHTML = text ? `<p class="msg ${level}">${text}</p>` : ''; };
+    if (!isRemote()) { $$('button:not([data-close])', form).forEach((b) => { b.disabled = true; }); return; }
+
+    try {
+      const services = await api('api/notify/services');
+      const sel = form.elements.service;
+      const last = localStorage.getItem('zaehlerstand-notify-service');
+      sel.innerHTML = services.length
+        ? services.map((s) => `<option value="${esc(s.id)}" ${s.id === last ? 'selected' : ''}>${s.mobile ? '📱 ' : ''}${esc(s.name)} (notify.${esc(s.id)})</option>`).join('')
+        : '<option value="">Kein Gerät gefunden – Companion App mit Home Assistant verbinden</option>';
+    } catch (e) {
+      show(`Geräte konnten nicht geladen werden: ${esc(e.message)}`, 'error');
+    }
+
+    const refresh = async () => {
+      try {
+        const { jobs } = await api('api/notify');
+        $('#notify-jobs', root).innerHTML = jobs.length ? jobs.map((j) => {
+          const at = new Date(j.at);
+          return `<li><span><b>${formatDate(toDateStr(at))} ${timeStr(at)}</b> · ${esc(j.service.replace(/^mobile_app_/, ''))}<br>
+            <span class="small">${STATUS[j.status] || j.status}${j.error ? ` – ${esc(j.error)}` : ''}</span></span>
+            ${j.status === 'planned' ? `<button type="button" class="btn ghost small" data-cancel="${esc(j.id)}">Löschen</button>` : ''}</li>`;
+        }).join('') : '<li class="muted small">Noch nichts gesendet.</li>';
+        $$('[data-cancel]', root).forEach((b) => b.addEventListener('click', async () => {
+          await api(`api/notify/${encodeURIComponent(b.dataset.cancel)}`, { method: 'DELETE' }).catch(() => {});
+          refresh();
+        }));
+      } catch { /* egal */ }
+    };
+    refresh();
+    const timer = setInterval(() => (dialog.open ? refresh() : clearInterval(timer)), 5000);
+
+    const submit = async (at) => {
+      const service = form.elements.service.value;
+      if (!service) return show('Bitte ein Gerät auswählen.', 'warn');
+      localStorage.setItem('zaehlerstand-notify-service', service);
+      try {
+        const job = await api('api/notify', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ service, at, title: form.elements.title.value, message: form.elements.message.value }),
+        });
+        if (job.status === 'sent') show('✅ Gesendet – kommt die Benachrichtigung auf dem Handy an?');
+        else if (job.status === 'failed') show(`⛔ ${esc(job.error)}`, 'error');
+        else {
+          const d = new Date(job.at);
+          show(`⏳ Geplant für ${formatDate(toDateStr(d))} um ${timeStr(d)} Uhr. Das Add-on sendet sie, auch wenn diese Seite geschlossen ist.`);
+        }
+        refresh();
+      } catch (e) {
+        show(`⛔ ${esc(e.message)}`, 'error');
+      }
+    };
+    $('#notify-now', root).addEventListener('click', () => submit(Date.now()));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      // Datum und Uhrzeit gelten in der Zeitzone dieses Geräts
+      const at = new Date(`${form.elements.date.value}T${form.elements.time.value}:00`).getTime();
+      if (!Number.isFinite(at)) return show('Bitte Datum und Uhrzeit angeben.', 'warn');
+      if (at < Date.now() - 60e3) return show('Der Zeitpunkt liegt in der Vergangenheit.', 'warn');
+      submit(at);
+    });
+  });
+}
+
+function download(name, content, type) {
+  const blob = content instanceof Blob ? content : new Blob([content], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+async function backup(withPhotos) {
+  const data = { app: 'zaehlerstand', exported: new Date().toISOString(), ...state, photos: {} };
+  if (withPhotos) {
+    toast('Sicherung wird erstellt …');
+    for (const r of state.readings.filter((x) => x.photo)) {
+      try { const b = await getPhoto(r.id); if (b) data.photos[r.id] = await blobToDataUrl(b); } catch { /* egal */ }
+    }
+  }
+  download(`zaehlerstand-sicherung-${today()}.json`, JSON.stringify(data), 'application/json');
+}
+
+async function restore(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const raw = JSON.parse(await file.text());
+    const next = normalizeState(raw);
+    if (!confirm(`Sicherung laden? ${next.readings.length} Stände und ${next.contracts.length} Verträge ersetzen die aktuellen Daten.`)) return;
+    const photos = raw.photos && typeof raw.photos === 'object' ? raw.photos : {};
+    const known = new Set(await photoKeys().catch(() => []));
+    for (const r of next.readings) {
+      if (photos[r.id]) { await putPhoto(r.id, await dataUrlToBlob(photos[r.id])); r.photo = true; } else if (r.photo && !known.has(r.id)) r.photo = false;
+    }
+    state = next;
+    ui.meter = state.meters[0].id;
+    save();
+    toast('Sicherung geladen');
+    renderMore();
+  } catch {
+    toast('Datei ist keine gültige Sicherung.');
+  }
+}
+
+// ---------- Start ----------
+
+initStorage().finally(route);
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
