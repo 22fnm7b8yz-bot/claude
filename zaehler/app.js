@@ -2,7 +2,7 @@ import {
   TYPES, TYPE_IDS, DEFAULT_GAS_FACTOR, parseNumber, fmt, fmtEuro, round, toDateStr, addDays, addMonths, monthsBetween,
   daysBetween, formatDate, uid, normalizeState, readingsOf, contractsOf, cumulative, dailyRate, consumption,
   intervals, gasFactor, contractAt, periodSeries, contractReport, checkReading, pickReading, readingCandidates, toCsv,
-  DEFAULT_REMINDER, normalizeReminder, reminderDate, reminderKey,
+  DEFAULT_REMINDER, normalizeReminder, reminderDate, reminderKey, gasFactorSource,
 } from './lib.js';
 import { putPhoto, getPhoto, deletePhoto, clearPhotos, photoKeys, shrink, blobToDataUrl, dataUrlToBlob, localPhoto } from './photos.js';
 import { detectServer, isRemote, serverInfo, loadRemote, saveRemote, currentRev, api } from './store.js';
@@ -149,6 +149,7 @@ function renderCapture() {
     <section class="card">
       <h2>${TYPES[m.type].icon} ${esc(m.name)} ablesen${m.number ? ` <span class="muted small">Nr. ${esc(m.number)}</span>` : ''}</h2>
       <p class="muted">${last ? `Letzter Stand: <b>${valueText(m, last.value)}</b> am ${formatDate(last.date)}` : 'Noch kein Zählerstand gespeichert.'}</p>
+      ${gasFactorHint(m)}
 
       <div class="photo-actions">
         <label class="btn primary big"><input type="file" accept="image/*" capture="environment" id="cam" hidden>📷 Foto vom Zähler</label>
@@ -175,6 +176,7 @@ function renderCapture() {
     </section>`;
 
   bindMeterChips(view, renderCapture);
+  bindGasHint(view);
   const form = $('#reading-form');
   const onFile = async (e) => {
     const file = e.target.files?.[0];
@@ -344,6 +346,57 @@ async function runOcr(m, form) {
   }
 }
 
+// ---------- Gas: Umrechnung m³ → kWh ----------
+
+/** Felder Brennwert × Zustandszahl = Faktor (im Zähler- und im Vertragsdialog). */
+function gasFields(v, { optional = false, fallback = DEFAULT_GAS_FACTOR } = {}) {
+  return `<div class="gas-box">
+    <p class="small"><b>kWh = m³ × Brennwert × Zustandszahl</b> – beide Werte stehen auf der Gasrechnung
+      (meist unter „Umrechnung“ oder „Thermische Gasabrechnung“).</p>
+    <div class="grid2">
+      <label>Brennwert <span class="unit">kWh/m³</span><input name="brennwert" inputmode="decimal" placeholder="z. B. 11,2" value="${numIn(v.brennwert)}"></label>
+      <label>Zustandszahl <input name="zustand" inputmode="decimal" placeholder="z. B. 0,9636" value="${numIn(v.zustand)}"></label>
+    </div>
+    <label>= Umrechnungsfaktor <span class="unit">kWh je m³</span>
+      <input name="factor" inputmode="decimal" value="${numIn(v.factor)}" ${optional ? `placeholder="leer = Wert des Zählers (${fmt(fallback, 4)})"` : ''}></label>
+    <details class="small muted"><summary>Typische Werte</summary>
+      <p>Brennwert H-Gas (in den meisten Regionen) etwa 10,0–11,5 kWh/m³, L-Gas (Teile Nordwestdeutschlands) etwa 8,5–10,0.
+        Zustandszahl meist 0,93–0,98 – sie hängt vor allem von der Höhe des Wohnorts ab. Ergibt meist einen Faktor von 9,5–11.
+        Die Werte legt der örtliche <b>Netzbetreiber</b> fest (nicht der Lieferant) und veröffentlicht sie auf seiner Webseite;
+        der Brennwert schwankt leicht von Monat zu Monat. Ohne Angabe rechnet die App mit ${fmt(DEFAULT_GAS_FACTOR, 1)}.</p>
+    </details>
+  </div>`;
+}
+
+/** Faktor automatisch aus Brennwert × Zustandszahl rechnen. */
+function bindGasFields(form) {
+  const el = form.elements;
+  const sync = () => {
+    const b = parseNumber(el.brennwert.value);
+    const z = parseNumber(el.zustand.value);
+    if (b && z) el.factor.value = numIn(round(b * z, 4));
+  };
+  el.brennwert.addEventListener('input', sync);
+  el.zustand.addEventListener('input', sync);
+}
+
+/** Hinweiszeile: mit welchem Faktor gerechnet wird, mit Link zum Ändern. */
+function gasFactorHint(m) {
+  if (m.type !== 'gas') return '';
+  const info = gasFactorSource(m, contractsOf(state, m.id), today());
+  const from = info.source === 'vertrag'
+    ? `aus dem Vertrag${info.contract.provider ? ` „${esc(info.contract.provider)}“` : ''}`
+    : info.source === 'zaehler' ? 'vom Zähler' : 'Standardwert';
+  return `<p class="small gas-hint ${info.source === 'standard' ? 'warn' : ''}">🔥 Umrechnung: <b>${info.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })} kWh je m³</b> (${from})
+    <button type="button" class="link" data-gas-edit="${info.source === 'vertrag' ? `c:${esc(info.contract.id)}` : `m:${esc(m.id)}`}">${info.source === 'standard' ? 'Wert von der Rechnung eintragen' : 'ändern'}</button></p>`;
+}
+function bindGasHint(root) {
+  $$('[data-gas-edit]', root).forEach((b) => b.addEventListener('click', () => {
+    const [kind, id] = b.dataset.gasEdit.split(':');
+    if (kind === 'c') editContract(id); else editMeter(id, () => route());
+  }));
+}
+
 // ---------- Liste der Stände ----------
 
 function renderList() {
@@ -474,6 +527,7 @@ function renderStats() {
         <button type="button" data-mode="kosten" aria-pressed="${ui.mode === 'kosten'}">€</button>
       </div>
     </div>
+    ${isGas ? gasFactorHint(m) : ''}
     ${series.length < 2 ? `<section class="card"><p class="muted">Für eine Auswertung werden mindestens zwei Zählerstände gebraucht.
       <a href="#erfassen">Zählerstand erfassen</a></p></section>` : `
     <div class="kpis">
@@ -501,6 +555,7 @@ function renderStats() {
     </section>`}`;
 
   bindMeterChips(view, renderStats);
+  bindGasHint(view);
   $$('[data-range]').forEach((b) => b.addEventListener('click', () => { ui.range = b.dataset.range; renderStats(); }));
   $$('[data-mode]').forEach((b) => b.addEventListener('click', () => { ui.mode = b.dataset.mode; renderStats(); }));
   $('#toggle-table')?.addEventListener('click', () => { ui.table = !ui.table; renderStats(); });
@@ -725,7 +780,7 @@ function editContract(id, followId) {
   const c = existing || {
     meterId: meter.id, provider: base?.provider || '', tariff: '', customerNo: base?.customerNo || '', start,
     end: addDays(addMonths(start, 12), -1), price: base?.price ?? '', basePrice: base?.basePrice ?? '', advance: base?.advance ?? '',
-    factor: base?.factor ?? null, notice: base?.notice || '', note: '', reminder: normalizeReminder(base?.reminder),
+    factor: base?.factor ?? null, brennwert: base?.brennwert ?? null, zustand: base?.zustand ?? null, notice: base?.notice || '', note: '', reminder: normalizeReminder(base?.reminder),
   };
   const rem = c.reminder || normalizeReminder(null);
   openDialog(`
@@ -754,11 +809,9 @@ function editContract(id, followId) {
           <label>Abschlag <span class="unit">€/Monat</span><input name="advance" inputmode="decimal" value="${numIn(c.advance)}"></label>
         </div>
         <p class="small muted">Grundpreis pro Jahr? Einfach „/12“ dahinter schreiben, z. B. <code>150/12</code>.</p>
-        <div data-gas>
-          <label>Umrechnungsfaktor Gas <span class="unit">kWh je m³</span>
-            <input name="factor" inputmode="decimal" value="${numIn(c.factor)}" placeholder="leer = Wert des Zählers (${fmt(meter.factor || DEFAULT_GAS_FACTOR, 4)})"></label>
-          <p class="small muted">Steht auf der Gasrechnung: <b>Brennwert × Zustandszahl</b>, z. B. 11,2 × 0,9636 = 10,79. Auch als Rechnung eingebbar: <code>11,2*0,9636</code>.</p>
-        </div>
+      </fieldset>
+      <fieldset data-gas><legend>🔥 Gas: Umrechnung in kWh</legend>
+        ${gasFields(c, { optional: true, fallback: meter.factor || DEFAULT_GAS_FACTOR })}
       </fieldset>
       <fieldset><legend>🔔 Erinnerung vor Vertragsende</legend>
         <label class="check-line"><input type="checkbox" name="remEnabled" ${rem.enabled ? 'checked' : ''}> Erinnern, bevor der Vertrag endet</label>
@@ -784,6 +837,7 @@ function editContract(id, followId) {
     };
     syncType();
     el.meterId.addEventListener('change', syncType);
+    bindGasFields(form);
     const syncRem = () => {
       $$('[data-rem]', form).forEach((x) => { x.hidden = !el.remEnabled.checked; });
       const days = parseInt(el.remDays.value, 10);
@@ -828,11 +882,12 @@ function editContract(id, followId) {
         meterId: fd.get('meterId'), provider: fd.get('provider').trim(), tariff: fd.get('tariff').trim(),
         customerNo: fd.get('customerNo').trim(), start: fd.get('start'), end: fd.get('end'),
         price: calc(fd.get('price')) ?? 0, basePrice: calc(fd.get('basePrice')) ?? 0, advance: calc(fd.get('advance')) ?? 0,
-        factor: calc(fd.get('factor')), notice: fd.get('notice').trim(), note: fd.get('note').trim(),
+        factor: calc(fd.get('factor')), brennwert: calc(fd.get('brennwert')), zustand: calc(fd.get('zustand')),
+        notice: fd.get('notice').trim(), note: fd.get('note').trim(),
         reminder: normalizeReminder({ enabled: fd.get('remEnabled') === 'on', days: fd.get('remDays') }),
       };
       if (data.end < data.start) return toast('Das Ende liegt vor dem Beginn.');
-      if (meterById(data.meterId).type !== 'gas') data.factor = null;
+      if (meterById(data.meterId).type !== 'gas') Object.assign(data, { factor: null, brennwert: null, zustand: null });
       if (existing) Object.assign(existing, data);
       else state.contracts.push({ id: uid(), ...data });
       save();
@@ -930,7 +985,7 @@ function renderMore() {
   }).catch(() => {});
 }
 
-function editMeter(id) {
+function editMeter(id, after = renderMore) {
   const m = id ? meterById(id) : { type: 'strom', name: '', number: '', decimals: 1, factor: DEFAULT_GAS_FACTOR, note: '' };
   const used = id && (state.readings.some((r) => r.meterId === id) || state.contracts.some((c) => c.meterId === id));
   openDialog(`
@@ -945,15 +1000,10 @@ function editMeter(id) {
       </div>
       <label>Nachkommastellen am Zähler <span class="unit">(rote Ziffern / nach dem Komma)</span>
         <input name="decimals" type="number" min="0" max="4" value="${m.decimals}"></label>
-      <div data-gas>
-        <label>Umrechnungsfaktor <span class="unit">kWh je m³ = Brennwert × Zustandszahl</span>
-          <input name="factor" inputmode="decimal" value="${numIn(m.factor)}"></label>
-        <div class="grid2">
-          <label>Brennwert <span class="unit">kWh/m³</span><input name="brennwert" inputmode="decimal" placeholder="z. B. 11,2"></label>
-          <label>Zustandszahl<input name="zustand" inputmode="decimal" placeholder="z. B. 0,9636"></label>
-        </div>
-        <p class="small muted">Beide Werte stehen auf der Gasrechnung. Gilt, wenn im Vertrag kein eigener Faktor eingetragen ist.</p>
-      </div>
+      <fieldset data-gas><legend>🔥 Gas: Umrechnung in kWh</legend>
+        ${gasFields(m)}
+        <p class="small muted">Gilt für alle Zeiträume ohne eigenen Wert im Vertrag.</p>
+      </fieldset>
       <label>Notiz <input name="note" value="${esc(m.note)}" placeholder="z. B. Keller, links"></label>
       <div class="row end">
         ${id && state.meters.length > 1 ? '<button type="button" class="btn danger ghost" id="del-meter">Löschen</button>' : ''}
@@ -970,13 +1020,7 @@ function editMeter(id) {
     };
     syncType();
     el.type.addEventListener('change', syncType);
-    const syncFactor = () => {
-      const b = parseNumber(el.brennwert.value);
-      const z = parseNumber(el.zustand.value);
-      if (b && z) el.factor.value = numIn(round(b * z, 4));
-    };
-    el.brennwert.addEventListener('input', syncFactor);
-    el.zustand.addEventListener('input', syncFactor);
+    bindGasFields(form);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const type = used ? m.type : el.type.value;
@@ -986,13 +1030,15 @@ function editMeter(id) {
         number: el.number.value.trim(),
         decimals: Math.min(4, Math.max(0, parseInt(el.decimals.value, 10) || 0)),
         factor: type === 'gas' ? calc(el.factor.value) || DEFAULT_GAS_FACTOR : null,
+        brennwert: type === 'gas' ? calc(el.brennwert.value) : null,
+        zustand: type === 'gas' ? calc(el.zustand.value) : null,
         note: el.note.value.trim(),
       };
       if (id) Object.assign(m, data);
       else { const nm = { id: uid(), ...data }; state.meters.push(nm); ui.meter = nm.id; }
       save();
       dialog.close();
-      renderMore();
+      after();
     });
     $('#del-meter', root)?.addEventListener('click', () => {
       const n = state.readings.filter((r) => r.meterId === id).length;
@@ -1004,7 +1050,7 @@ function editMeter(id) {
       if (ui.meter === id) ui.meter = state.meters[0].id;
       save();
       dialog.close();
-      renderMore();
+      after();
     });
   });
 }

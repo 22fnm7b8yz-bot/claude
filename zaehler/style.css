@@ -78,6 +78,9 @@ code { font-size: .85em; background: var(--bg); padding: 0 .25em; border-radius:
 .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 .row.between { justify-content: space-between; }
 .row.end { margin-top: 1rem; flex-wrap: nowrap; }
+.row.end { gap: .4rem; }
+.row.end .btn { padding-left: .75rem; padding-right: .75rem; }
+.row.end .btn.danger { padding-left: .3rem; padding-right: .3rem; border-color: transparent; }
 .grow { flex: 1; }
 .stack { display: grid; gap: .5rem; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
@@ -203,6 +206,12 @@ th, td { padding: .4rem .5rem; border-bottom: 1px solid var(--line); text-align:
 .facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .facts.report { background: var(--bg); border-radius: 10px; padding: .7rem .8rem; }
 .facts .span { grid-column: 1 / -1; }
+
+/* Gas-Umrechnung */
+.gas-box details { margin: .2rem 0 .5rem; }
+.gas-box summary { cursor: pointer; }
+.gas-hint { margin: -.3rem 0 .6rem; }
+.gas-hint.warn { background: var(--warn-bg); padding: .45rem .7rem; border-radius: 10px; margin: 0 0 .7rem; }
 
 /* Benachrichtigungen */
 .remind-line { margin: .3rem 0 0; }

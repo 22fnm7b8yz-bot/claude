@@ -209,8 +209,10 @@ Fünfte Web-App im Ordner `zaehler/`: **Zählerstände für Strom, Gas und Wasse
   (Zahlendreher), ungewöhnlich hohem oder niedrigem Verbrauch; „Zählerwechsel“ für einen neuen Zähler
 - Foto wird mit dem Stand gespeichert und lässt sich später ansehen, Stände bearbeiten oder löschen
 
-**Einheiten:** Strom in **kWh**, Wasser in **m³**, Gas in **m³** mit **Umrechnungsfaktor** in kWh
-(Brennwert × Zustandszahl von der Gasrechnung – am Zähler als Standard, im Vertrag optional abweichend)
+**Einheiten:** Strom in **kWh**, Wasser in **m³**, Gas in **m³** mit Umrechnung in kWh:
+**kWh = m³ × Brennwert × Zustandszahl** (beide Werte von der Gasrechnung bzw. vom Netzbetreiber). Eingabe am Zähler
+(gilt allgemein) und optional je Vertrag (z. B. pro Abrechnungsjahr). Beim Erfassen und in der Auswertung steht, mit
+welchem Faktor gerechnet wird; ohne Eingabe 10,5 kWh/m³ (deutlich als Standardwert markiert).
 
 **📄 Verträge**
 - Anbieter, Tarif, Kundennummer, Laufzeit **von – bis** (oder Anzahl Monate), Kündigungsfrist
