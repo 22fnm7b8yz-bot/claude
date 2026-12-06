@@ -1,0 +1,24 @@
+name: ZählerStand
+version: "1.0.0"
+slug: zaehlerstand
+description: Zählerstände für Strom, Gas und Wasser fotografieren, prüfen und auswerten – mit Verträgen und Abschlägen
+url: https://github.com/22fnm7b8yz-bot/claude/tree/main/zaehler
+arch:
+  - aarch64
+  - amd64
+  - armv7
+init: false
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8091
+panel_icon: mdi:meter-electric
+panel_title: Zählerstand
+# Seitenleisten-Eintrag für alle Benutzer, nicht nur Administratoren
+panel_admin: false
+# Zugriff auf die Home-Assistant-API für Benachrichtigungen an die Companion App (notify.mobile_app_…)
+homeassistant_api: true
+ports:
+  8091/tcp: null
+ports_description:
+  8091/tcp: Direkter Zugriff im Heimnetz ohne Home Assistant (optional, standardmäßig aus)

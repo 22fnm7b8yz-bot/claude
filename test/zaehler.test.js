@@ -120,3 +120,110 @@ test('Daten normalisieren und CSV', () => {
   assert.equal(n.contracts[0].end, '2026-12-31');
   assert.match(toCsv(n), /Gas Keller;Gas;;02\.01\.2026;12,500;m³/);
 });
+
+// ---------- Server (Raspberry Pi / Home-Assistant-Add-on) ----------
+
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from '../zaehler/server.js';
+import { haClient, createNotifier, serviceName } from '../zaehler/notify.js';
+
+/** Simuliertes Home Assistant: merkt sich gesendete Benachrichtigungen. */
+function fakeHa({ fail = false } = {}) {
+  const sent = [];
+  const fetch = async (url, opts) => {
+    if (url.endsWith('/services') && opts.method === 'GET') {
+      return new Response(JSON.stringify([
+        { domain: 'light', services: { turn_on: {} } },
+        { domain: 'notify', services: { notify: {}, mobile_app_pixel_7: {}, send_message: {}, mobile_app_iphone_von_anna: {} } },
+      ]));
+    }
+    const m = url.match(/\/services\/notify\/(\w+)$/);
+    if (m && opts.method === 'POST') {
+      if (fail) return new Response('Service not found', { status: 400 });
+      sent.push({ service: m[1], auth: opts.headers.Authorization, ...JSON.parse(opts.body) });
+      return new Response('[]');
+    }
+    return new Response('nope', { status: 404 });
+  };
+  return { sent, client: haClient({ url: 'http://supervisor/core/api', token: 'geheim', fetch }) };
+}
+
+test('Home Assistant: Geräte auflisten und Benachrichtigung senden', async () => {
+  const { sent, client } = fakeHa();
+  const list = await client.services();
+  assert.deepEqual(list.map((s) => s.id), ['mobile_app_iphone_von_anna', 'mobile_app_pixel_7', 'notify']);
+  assert.equal(serviceName('mobile_app_pixel_7'), 'Pixel 7');
+  await client.send('mobile_app_pixel_7', { title: 'T', message: 'M' });
+  assert.deepEqual(sent[0], { service: 'mobile_app_pixel_7', auth: 'Bearer geheim', title: 'T', message: 'M' });
+  await assert.rejects(client.send('../x', { title: '', message: '' }), /Ungültiger Dienst/);
+  assert.equal(haClient({}).available, false);
+});
+
+test('Geplante Benachrichtigung wird zur Zeit gesendet und übersteht Neustart', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'zaehler-'));
+  const { sent, client } = fakeHa();
+  let clock = Date.parse('2026-12-06T10:00:00Z');
+  const file = join(dir, 'n.json');
+  const n1 = createNotifier({ file, ha: client, now: () => clock });
+  const job = await n1.schedule({ service: 'mobile_app_pixel_7', at: '2026-12-06T10:30:00Z', title: 'Test', message: 'Hallo' });
+  assert.equal(job.status, 'planned');
+  await n1.tick();
+  assert.equal(sent.length, 0);
+  // „Neustart“: neuer Notifier liest die Datei
+  clock = Date.parse('2026-12-06T10:30:05Z');
+  const n2 = createNotifier({ file, ha: client, now: () => clock });
+  await n2.tick();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].message, 'Hallo');
+  assert.equal((await n2.list())[0].status, 'sent');
+  // sofort senden, mit Fehler von Home Assistant
+  const bad = createNotifier({ file: join(dir, 'b.json'), ha: fakeHa({ fail: true }).client, now: () => clock });
+  const j = await bad.schedule({ service: 'mobile_app_x', at: clock });
+  assert.equal(j.status, 'failed');
+  assert.match(j.error, /400/);
+  await assert.rejects(bad.schedule({ service: '', at: clock }), /Gerät/);
+});
+
+test('Server: Daten, Fotos und Benachrichtigungen über die API', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'zaehler-'));
+  const { sent, client } = fakeHa();
+  const server = createServer({ dataDir: dir, ha: client }).listen(0);
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const j = async (p, opts) => { const r = await fetch(base + p, opts); return { status: r.status, body: await r.json() }; };
+  const put = (p, body) => j(p, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    assert.deepEqual((await j('/api/info')).body, { server: true, homeAssistant: true });
+    assert.deepEqual((await j('/api/state')).body, { rev: 0, data: null });
+    assert.equal((await put('/api/state', { rev: 0, data: { readings: [1] } })).body.rev, 1);
+    const conflict = await put('/api/state', { rev: 0, data: { readings: [2] } }); // altes Gerät
+    assert.equal(conflict.status, 409);
+    assert.deepEqual(conflict.body.data, { readings: [1] });
+    assert.equal((await put('/api/state', { rev: 1, data: { readings: [1, 2] } })).body.rev, 2);
+
+    const img = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
+    assert.equal((await fetch(`${base}/api/photos/abc123`, { method: 'PUT', body: img })).status, 200);
+    assert.deepEqual(Buffer.from(await (await fetch(`${base}/api/photos/abc123`)).arrayBuffer()), img);
+    assert.deepEqual((await j('/api/photos')).body, ['abc123']);
+    assert.equal((await fetch(`${base}/api/photos/..%2Fstate`)).status, 400);
+    await fetch(`${base}/api/photos/abc123`, { method: 'DELETE' });
+    assert.equal((await fetch(`${base}/api/photos/abc123`)).status, 404);
+
+    assert.equal((await j('/api/notify/services')).body[0].id, 'mobile_app_iphone_von_anna');
+    const now = await j('/api/notify', { method: 'POST', body: JSON.stringify({ service: 'mobile_app_pixel_7', at: Date.now(), message: 'Jetzt' }) });
+    assert.equal(now.body.status, 'sent');
+    assert.equal(sent[0].message, 'Jetzt');
+    const later = await j('/api/notify', { method: 'POST', body: JSON.stringify({ service: 'mobile_app_pixel_7', at: Date.now() + 3600e3 }) });
+    assert.equal(later.body.status, 'planned');
+    assert.equal((await j('/api/notify')).body.jobs.length, 2);
+    await fetch(`${base}/api/notify/${later.body.id}`, { method: 'DELETE' });
+    assert.equal((await j('/api/notify')).body.jobs.length, 1);
+
+    assert.equal((await fetch(`${base}/`)).headers.get('content-type'), 'text/html; charset=utf-8');
+    assert.equal((await fetch(`${base}/server.js`)).status, 404); // Server-Code wird nicht ausgeliefert
+  } finally {
+    server.close();
+  }
+});

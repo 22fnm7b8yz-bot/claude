@@ -104,7 +104,8 @@ const str = (v) => (typeof v === 'string' ? v : '');
 /** Ältere oder kaputte Daten auf den aktuellen Stand bringen. */
 export function normalizeState(raw) {
   if (!raw || typeof raw !== 'object') return { ...emptyState(), meters: defaultMeters() };
-  const meters = (Array.isArray(raw.meters) ? raw.meters : [])
+  const rawMeters = Array.isArray(raw.meters) && raw.meters.length ? raw.meters : defaultMeters();
+  const meters = rawMeters
     .filter((m) => m && TYPES[m.type])
     .map((m) => ({
       id: String(m.id || uid()),

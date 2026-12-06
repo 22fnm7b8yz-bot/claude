@@ -3,7 +3,8 @@ import {
   daysBetween, formatDate, uid, normalizeState, readingsOf, contractsOf, cumulative, dailyRate, consumption,
   intervals, gasFactor, contractAt, periodSeries, contractReport, checkReading, pickReading, readingCandidates, toCsv,
 } from './lib.js';
-import { putPhoto, getPhoto, deletePhoto, clearPhotos, photoKeys, shrink, blobToDataUrl, dataUrlToBlob } from './photos.js';
+import { putPhoto, getPhoto, deletePhoto, clearPhotos, photoKeys, shrink, blobToDataUrl, dataUrlToBlob, localPhoto } from './photos.js';
+import { detectServer, isRemote, serverInfo, loadRemote, saveRemote, currentRev, api } from './store.js';
 
 const KEY = 'zaehlerstand-v1';
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -16,15 +17,60 @@ const numIn = (v) => (v == null || v === '' ? '' : String(round(v, 4)).replace('
 
 // ---------- Daten ----------
 
-let state = load();
+let state = loadLocal();
 const ui = { meter: state.meters[0]?.id, range: '12', mode: 'menge', table: false };
 
-function load() {
+function loadLocal() {
   try { return normalizeState(JSON.parse(localStorage.getItem(KEY))); } catch { return normalizeState(null); }
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { toast('Speichern nicht möglich – ist der Speicher voll?'); }
+  if (!isRemote()) {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { toast('Speichern nicht möglich – ist der Speicher voll?'); }
+    return;
+  }
+  saveRemote(state).then((r) => {
+    if (r.ok) return;
+    if (r.conflict) {
+      // Ein anderes Gerät hat inzwischen gespeichert: dessen Stand übernehmen
+      setState(r.data);
+      toast('Auf einem anderen Gerät wurde gerade etwas geändert – bitte die letzte Eingabe prüfen.');
+      if (!dialog.open) route();
+    } else toast(`Speichern auf dem Server fehlgeschlagen: ${r.error}`);
+  });
 }
+function setState(data) {
+  state = normalizeState(data);
+  if (!meterById(ui.meter)) ui.meter = state.meters[0].id;
+}
+
+/** Mit Server (Raspberry Pi): Daten von dort laden, beim ersten Mal die Daten aus diesem Browser übernehmen. */
+async function initStorage() {
+  if (!(await detectServer())) return;
+  try {
+    const data = await loadRemote();
+    const local = loadLocal();
+    if (!data && local.readings.length + local.contracts.length > 0
+      && confirm(`In diesem Browser sind ${local.readings.length} Zählerstände gespeichert. Auf den Server übernehmen?`)) {
+      for (const r of local.readings.filter((x) => x.photo)) {
+        try { const b = await localPhoto(r.id); if (b) await putPhoto(r.id, b); else r.photo = false; } catch { r.photo = false; }
+      }
+      state = local;
+      save();
+      toast('Daten auf den Server übernommen');
+    } else setState(data);
+  } catch (e) {
+    toast(`Server nicht erreichbar: ${e.message}`);
+  }
+}
+// Beim Zurückkehren zur App neuen Stand holen (falls auf einem anderen Gerät etwas eingetragen wurde)
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !isRemote() || dialog.open) return;
+  const before = currentRev();
+  try {
+    const data = await loadRemote();
+    if (currentRev() !== before) { setState(data); route(); }
+  } catch { /* offline */ }
+});
 const meterById = (id) => state.meters.find((m) => m.id === id);
 const currentMeter = () => meterById(ui.meter) || state.meters[0];
 const unitOf = (m) => TYPES[m.type].unit;
@@ -718,8 +764,19 @@ function renderMore() {
     </section>
 
     <section class="card">
+      <div class="card-head"><h2>🔔 Benachrichtigung</h2>
+        <button type="button" class="btn small" id="notify-test">Testen</button></div>
+      <p class="small muted">${isRemote() ? (serverInfo()?.homeAssistant
+        ? 'Test-Benachrichtigung über Home Assistant an die Companion App schicken – sofort oder zu einer bestimmten Zeit.'
+        : 'Der Server läuft, ist aber nicht mit Home Assistant verbunden (siehe Anleitung).')
+        : 'Benachrichtigungen an die Home-Assistant-App gehen nur, wenn die App auf dem Raspberry Pi läuft.'}</p>
+    </section>
+
+    <section class="card">
       <h2>Daten</h2>
-      <p class="small muted">Alle Daten und Fotos bleiben nur auf diesem Gerät. Regelmäßig eine Sicherung speichern!</p>
+      <p class="small muted">${isRemote()
+        ? 'Daten und Fotos liegen auf dem Raspberry Pi – für alle Geräte gleich und im Home-Assistant-Backup enthalten.'
+        : 'Alle Daten und Fotos bleiben nur auf diesem Gerät. Regelmäßig eine Sicherung speichern!'}</p>
       <div class="stack">
         <button type="button" class="btn" id="backup">💾 Sicherung speichern (mit Fotos)</button>
         <button type="button" class="btn" id="backup-small">💾 Sicherung ohne Fotos</button>
@@ -736,6 +793,7 @@ function renderMore() {
         Die Texterkennung wird beim ersten Mal geladen (ca. 4 MB) und funktioniert danach auch offline.</p>
     </section>`;
 
+  $('#notify-test').addEventListener('click', openNotifyTest);
   $('#add-meter').addEventListener('click', () => editMeter(null));
   $$('[data-edit-meter]').forEach((b) => b.addEventListener('click', () => editMeter(b.dataset.editMeter)));
   $('#backup').addEventListener('click', () => backup(true));
@@ -743,7 +801,7 @@ function renderMore() {
   $('#restore').addEventListener('change', restore);
   $('#csv').addEventListener('click', () => download(`zaehlerstaende-${today()}.csv`, `﻿${toCsv(state)}`, 'text/csv'));
   $('#wipe').addEventListener('click', async () => {
-    if (!confirm('Wirklich alle Zählerstände, Verträge und Fotos löschen?')) return;
+    if (!confirm(`Wirklich alle Zählerstände, Verträge und Fotos löschen?${isRemote() ? ' Das gilt für alle Geräte.' : ''}`)) return;
     state = normalizeState(null);
     ui.meter = state.meters[0].id;
     save();
@@ -835,6 +893,103 @@ function editMeter(id) {
   });
 }
 
+// ---------- Benachrichtigung testen ----------
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const timeStr = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+const STATUS = { planned: '⏳ geplant', sent: '✅ gesendet', failed: '⛔ fehlgeschlagen' };
+
+async function openNotifyTest() {
+  const soon = new Date(Date.now() + 2 * 60e3);
+  openDialog(`
+    <form id="notify-form" autocomplete="off">
+      <h2>🔔 Benachrichtigung testen</h2>
+      ${isRemote() ? '' : '<p class="msg warn">Diese Funktion braucht den Server auf dem Raspberry Pi (Home-Assistant-Add-on).</p>'}
+      <label>Gerät (Home Assistant Companion App)
+        <select name="service" required><option value="">wird geladen …</option></select>
+      </label>
+      <div class="grid2">
+        <label>Datum <input type="date" name="date" required value="${toDateStr(soon)}"></label>
+        <label>Uhrzeit <input type="time" name="time" required value="${timeStr(soon)}"></label>
+      </div>
+      <label>Titel <input name="title" value="ZählerStand"></label>
+      <label>Text <input name="message" value="Test-Benachrichtigung – es klappt! 🎉"></label>
+      <div id="notify-msg" aria-live="polite"></div>
+      <div class="row end">
+        <button type="button" class="btn" id="notify-now">Jetzt senden</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Schließen</button>
+        <button type="submit" class="btn primary">Planen</button>
+      </div>
+      <h3 class="small">Verlauf</h3>
+      <ul id="notify-jobs" class="jobs"><li class="muted small">–</li></ul>
+    </form>`, async (root) => {
+    const form = $('#notify-form', root);
+    const msg = $('#notify-msg', root);
+    const show = (text, level = 'ok') => { msg.innerHTML = text ? `<p class="msg ${level}">${text}</p>` : ''; };
+    if (!isRemote()) { $$('button:not([data-close])', form).forEach((b) => { b.disabled = true; }); return; }
+
+    try {
+      const services = await api('api/notify/services');
+      const sel = form.elements.service;
+      const last = localStorage.getItem('zaehlerstand-notify-service');
+      sel.innerHTML = services.length
+        ? services.map((s) => `<option value="${esc(s.id)}" ${s.id === last ? 'selected' : ''}>${s.mobile ? '📱 ' : ''}${esc(s.name)} (notify.${esc(s.id)})</option>`).join('')
+        : '<option value="">Kein Gerät gefunden – Companion App mit Home Assistant verbinden</option>';
+    } catch (e) {
+      show(`Geräte konnten nicht geladen werden: ${esc(e.message)}`, 'error');
+    }
+
+    const refresh = async () => {
+      try {
+        const { jobs } = await api('api/notify');
+        $('#notify-jobs', root).innerHTML = jobs.length ? jobs.map((j) => {
+          const at = new Date(j.at);
+          return `<li><span><b>${formatDate(toDateStr(at))} ${timeStr(at)}</b> · ${esc(j.service.replace(/^mobile_app_/, ''))}<br>
+            <span class="small">${STATUS[j.status] || j.status}${j.error ? ` – ${esc(j.error)}` : ''}</span></span>
+            ${j.status === 'planned' ? `<button type="button" class="btn ghost small" data-cancel="${esc(j.id)}">Löschen</button>` : ''}</li>`;
+        }).join('') : '<li class="muted small">Noch nichts gesendet.</li>';
+        $$('[data-cancel]', root).forEach((b) => b.addEventListener('click', async () => {
+          await api(`api/notify/${encodeURIComponent(b.dataset.cancel)}`, { method: 'DELETE' }).catch(() => {});
+          refresh();
+        }));
+      } catch { /* egal */ }
+    };
+    refresh();
+    const timer = setInterval(() => (dialog.open ? refresh() : clearInterval(timer)), 5000);
+
+    const submit = async (at) => {
+      const service = form.elements.service.value;
+      if (!service) return show('Bitte ein Gerät auswählen.', 'warn');
+      localStorage.setItem('zaehlerstand-notify-service', service);
+      try {
+        const job = await api('api/notify', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ service, at, title: form.elements.title.value, message: form.elements.message.value }),
+        });
+        if (job.status === 'sent') show('✅ Gesendet – kommt die Benachrichtigung auf dem Handy an?');
+        else if (job.status === 'failed') show(`⛔ ${esc(job.error)}`, 'error');
+        else {
+          const d = new Date(job.at);
+          show(`⏳ Geplant für ${formatDate(toDateStr(d))} um ${timeStr(d)} Uhr. Das Add-on sendet sie, auch wenn diese Seite geschlossen ist.`);
+        }
+        refresh();
+      } catch (e) {
+        show(`⛔ ${esc(e.message)}`, 'error');
+      }
+    };
+    $('#notify-now', root).addEventListener('click', () => submit(Date.now()));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      // Datum und Uhrzeit gelten in der Zeitzone dieses Geräts
+      const at = new Date(`${form.elements.date.value}T${form.elements.time.value}:00`).getTime();
+      if (!Number.isFinite(at)) return show('Bitte Datum und Uhrzeit angeben.', 'warn');
+      if (at < Date.now() - 60e3) return show('Der Zeitpunkt liegt in der Vergangenheit.', 'warn');
+      submit(at);
+    });
+  });
+}
+
 function download(name, content, type) {
   const blob = content instanceof Blob ? content : new Blob([content], { type });
   const a = document.createElement('a');
@@ -881,5 +1036,5 @@ async function restore(e) {
 
 // ---------- Start ----------
 
-route();
+initStorage().finally(route);
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

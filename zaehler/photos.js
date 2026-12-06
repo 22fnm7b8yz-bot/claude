@@ -1,4 +1,5 @@
-// Fotos der Zählerstände in IndexedDB (localStorage wäre für Bilder zu klein).
+// Fotos der Zählerstände: auf dem Server (Raspberry Pi), sonst in IndexedDB (localStorage wäre zu klein).
+import { isRemote } from './store.js';
 
 const DB = 'zaehlerstand';
 const STORE = 'photos';
@@ -26,11 +27,35 @@ async function tx(mode, fn) {
   });
 }
 
-export const putPhoto = (id, blob) => tx('readwrite', (s) => s.put(blob, id));
-export const getPhoto = (id) => tx('readonly', (s) => s.get(id));
-export const deletePhoto = (id) => tx('readwrite', (s) => s.delete(id));
-export const clearPhotos = () => tx('readwrite', (s) => s.clear());
-export const photoKeys = () => tx('readonly', (s) => s.getAllKeys());
+const url = (id) => `api/photos/${encodeURIComponent(id)}`;
+async function ok(res) {
+  if (!res.ok) throw new Error(`Foto: Fehler ${res.status}`);
+  return res;
+}
+
+export async function putPhoto(id, blob) {
+  if (!isRemote()) return tx('readwrite', (s) => s.put(blob, id));
+  await ok(await fetch(url(id), { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob }));
+}
+export async function getPhoto(id) {
+  if (!isRemote()) return tx('readonly', (s) => s.get(id));
+  const res = await fetch(url(id), { cache: 'no-store' });
+  return res.ok ? res.blob() : null;
+}
+export async function deletePhoto(id) {
+  if (!isRemote()) return tx('readwrite', (s) => s.delete(id));
+  await fetch(url(id), { method: 'DELETE' });
+}
+export async function photoKeys() {
+  if (!isRemote()) return tx('readonly', (s) => s.getAllKeys());
+  return (await ok(await fetch('api/photos', { cache: 'no-store' }))).json();
+}
+export async function clearPhotos() {
+  if (!isRemote()) return tx('readwrite', (s) => s.clear());
+  for (const id of await photoKeys()) await deletePhoto(id);
+}
+/** Fotos aus dem Browser (IndexedDB) – zum Übernehmen auf den Server. */
+export const localPhoto = (id) => tx('readonly', (s) => s.get(id));
 
 /** Foto verkleinern (längste Seite 1400 px) und als JPEG speichern – reicht zum Ablesen, spart Platz. */
 export async function shrink(file, maxSide = 1400) {
