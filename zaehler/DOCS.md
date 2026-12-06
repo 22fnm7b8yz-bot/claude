@@ -16,7 +16,7 @@ dort öffnet „📷 Foto vom Zähler“ direkt die Kamera.
 
 ## Erinnerung vor Vertragsende
 
-Tab **Verträge → 🔔 Erinnerung vor Vertragsende**: Gerät wählen (z. B. dein Handy mit der Companion App) und die
+Tab **Verträge → Knopf „🔔 Erinnerung“** (neben „+ Vertrag“): Gerät wählen (z. B. dein Handy mit der Companion App) und die
 Uhrzeit der **täglichen Prüfung** (Standard 09:00). Je Vertrag unter **Bearbeiten → Erinnerung**: ein/aus und
 **wie viele Tage vor dem Vertragsende** (Schnellwahl 14/30/60/90, Standard 60).
 

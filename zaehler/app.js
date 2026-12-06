@@ -585,25 +585,14 @@ function lineChart(readings, m) {
 
 function renderContracts() {
   const t = today();
+  const remindOn = isRemote() && serverInfo()?.homeAssistant && state.settings.notifyService;
   view.innerHTML = `
     <div class="page-head"><h2 class="page-title">Verträge</h2>
-      <button type="button" class="btn primary small" id="add-contract">+ Vertrag</button></div>
-    <section class="card">
-      <h2>🔔 Erinnerung vor Vertragsende</h2>
-      ${isRemote() && serverInfo()?.homeAssistant ? `
-        <div class="grid2 remind-grid">
-          <label>Benachrichtigung an
-            <select id="remind-service"><option value="">wird geladen …</option></select></label>
-          <label>Täglich prüfen um
-            <input type="time" id="check-time" value="${esc(state.settings.checkTime)}"></label>
-        </div>
-        <p class="small muted">Der Raspberry Pi prüft <b>einmal am Tag</b> um ${esc(state.settings.checkTime)} Uhr, ob ein Vertrag bald endet,
-          und schickt dann die Erinnerung über Home Assistant aufs Handy – auch wenn die App geschlossen ist.
-          Wie viele Tage vorher, stellst du je Vertrag unter <b>Bearbeiten</b> ein (Standard: ${DEFAULT_REMINDER.days} Tage).
-          <span id="next-check"></span></p>`
-      : `<p class="small muted">${isRemote() ? 'Der Server ist nicht mit Home Assistant verbunden.' : 'Benachrichtigungen aufs Handy gibt es, wenn die App auf dem Raspberry Pi läuft.'}
-          Bis dahin zeigt die Vertragskarte ab dem Erinnerungstag einen Hinweis. Wie viele Tage vorher, je Vertrag unter <b>Bearbeiten</b>.</p>`}
-    </section>
+      <div class="row">
+        <button type="button" class="btn small ghost" id="remind-settings" title="Erinnerung vor Vertragsende einstellen"
+          aria-label="Erinnerung vor Vertragsende einstellen">${remindOn ? '🔔' : '🔕'} Erinnerung</button>
+        <button type="button" class="btn primary small" id="add-contract">+ Vertrag</button>
+      </div></div>
     ${state.meters.map((m) => {
       const cs = contractsOf(state, m.id);
       const series = cumulative(readingsOf(state, m.id));
@@ -613,45 +602,69 @@ function renderContracts() {
       </section>`;
     }).join('')}`;
   $('#add-contract').addEventListener('click', () => editContract(null));
-  bindReminderSettings();
+  $('#remind-settings').addEventListener('click', openReminderSettings);
+  loadReminderStatus();
   $$('[data-edit-contract]').forEach((b) => b.addEventListener('click', () => editContract(b.dataset.editContract)));
   $$('[data-follow]').forEach((b) => b.addEventListener('click', () => editContract(null, b.dataset.follow)));
 }
 
-async function bindReminderSettings() {
+/** In den Vertragskarten „✅ gesendet“ ergänzen. */
+function loadReminderStatus() {
   if (!isRemote()) return;
-  // Status der Erinnerungen (gesendet?) nachladen
-  api('api/reminders').then(({ sent, nextCheck }) => {
+  api('api/reminders').then(({ sent }) => {
     const set = new Set(sent);
-    const nc = $('#next-check');
-    if (nc && nextCheck) {
-      const d = new Date(nextCheck);
-      nc.textContent = `Nächste Prüfung: ${formatDate(toDateStr(d))}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} Uhr.`;
-    }
     $$('[data-remind-key]').forEach((el) => { if (set.has(el.dataset.remindKey)) el.insertAdjacentHTML('beforeend', ' – ✅ gesendet'); });
   }).catch(() => {});
-  const sel = $('#remind-service');
-  if (!sel) return;
-  try {
-    const services = await api('api/notify/services');
-    const cur = state.settings.notifyService;
-    sel.innerHTML = `<option value="">– keine Benachrichtigung –</option>${services.map((x) => `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>${x.mobile ? '📱 ' : ''}${esc(x.name)}</option>`).join('')}`;
-    if (cur && !services.some((x) => x.id === cur)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(cur)}" selected>${esc(cur)} (nicht gefunden)</option>`);
-  } catch (e) {
-    sel.innerHTML = `<option value="">Geräte nicht ladbar: ${esc(e.message)}</option>`;
-  }
-  $('#check-time')?.addEventListener('change', (e) => {
-    if (!/^\d{2}:\d{2}$/.test(e.target.value)) return;
-    state.settings.checkTime = e.target.value;
-    save();
-    toast(`Tägliche Prüfung um ${e.target.value} Uhr`);
-    setTimeout(renderContracts, 400);
-  });
-  sel.addEventListener('change', () => {
-    state.settings.notifyService = sel.value;
-    save();
-    toast(sel.value ? 'Erinnerungen gehen an dieses Gerät' : 'Erinnerungen ausgeschaltet');
-    renderContracts();
+}
+
+/** Einstellungen der Erinnerung (Gerät, tägliche Prüfzeit) im Dialog. */
+function openReminderSettings() {
+  const ha = isRemote() && serverInfo()?.homeAssistant;
+  openDialog(`
+    <h2>🔔 Erinnerung vor Vertragsende</h2>
+    ${ha ? `
+      <label>Benachrichtigung an
+        <select id="remind-service"><option value="">wird geladen …</option></select></label>
+      <label>Täglich prüfen um
+        <input type="time" id="check-time" value="${esc(state.settings.checkTime)}"></label>
+      <p class="small muted">Der Raspberry Pi prüft <b>einmal am Tag</b> zu dieser Uhrzeit, ob ein Vertrag bald endet,
+        und schickt dann die Erinnerung über Home Assistant aufs Handy – auch wenn die App geschlossen ist.
+        Wie viele Tage vorher, stellst du je Vertrag unter <b>Bearbeiten</b> ein (Standard: ${DEFAULT_REMINDER.days} Tage).</p>
+      <p class="small" id="next-check"></p>`
+    : `<p class="small muted">${isRemote() ? 'Der Server ist nicht mit Home Assistant verbunden.' : 'Benachrichtigungen aufs Handy gibt es, wenn die App auf dem Raspberry Pi läuft.'}
+        Bis dahin zeigt die Vertragskarte ab dem Erinnerungstag einen Hinweis. Wie viele Tage vorher, je Vertrag unter <b>Bearbeiten</b>.</p>`}
+    <div class="row end"><span class="grow"></span><button type="button" class="btn primary" data-close>Fertig</button></div>`, async (root) => {
+    dialog.addEventListener('close', renderContracts, { once: true });
+    if (!ha) return;
+    const showNext = () => api('api/reminders').then(({ nextCheck }) => {
+      const nc = $('#next-check', root);
+      if (nc && nextCheck) {
+        const d = new Date(nextCheck);
+        nc.textContent = `Nächste Prüfung: ${formatDate(toDateStr(d))}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} Uhr`;
+      }
+    }).catch(() => {});
+    showNext();
+    const sel = $('#remind-service', root);
+    try {
+      const services = await api('api/notify/services');
+      const cur = state.settings.notifyService;
+      sel.innerHTML = `<option value="">– keine Benachrichtigung –</option>${services.map((x) => `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>${x.mobile ? '📱 ' : ''}${esc(x.name)}</option>`).join('')}`;
+      if (cur && !services.some((x) => x.id === cur)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(cur)}" selected>${esc(cur)} (nicht gefunden)</option>`);
+    } catch (e) {
+      sel.innerHTML = `<option value="">Geräte nicht ladbar: ${esc(e.message)}</option>`;
+    }
+    sel.addEventListener('change', () => {
+      state.settings.notifyService = sel.value;
+      save();
+      toast(sel.value ? 'Erinnerungen gehen an dieses Gerät' : 'Erinnerungen ausgeschaltet');
+    });
+    $('#check-time', root).addEventListener('change', (e) => {
+      if (!/^\d{2}:\d{2}$/.test(e.target.value)) return;
+      state.settings.checkTime = e.target.value;
+      save();
+      toast(`Tägliche Prüfung um ${e.target.value} Uhr`);
+      setTimeout(showNext, 600); // Server plant neu
+    });
   });
 }
 
