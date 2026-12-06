@@ -14,6 +14,17 @@ dort öffnet „📷 Foto vom Zähler“ direkt die Kamera.
 - Wer die App vorher im Browser benutzt hat, wird beim ersten Öffnen gefragt, ob die Daten übernommen werden sollen.
 - Die Texterkennung (ca. 4 MB) lädt das Handy beim ersten Mal aus dem Internet.
 
+## Erinnerung vor Vertragsende
+
+Tab **Verträge → 🔔 Erinnerung vor Vertragsende**: Gerät wählen (z. B. dein Handy mit der Companion App) und die
+Uhrzeit der **täglichen Prüfung** (Standard 09:00). Je Vertrag unter **Bearbeiten → Erinnerung**: ein/aus und
+**wie viele Tage vor dem Vertragsende** (Schnellwahl 14/30/60/90, Standard 60).
+
+Das Add-on prüft **einmal am Tag** zur eingestellten Uhrzeit und schickt jede Erinnerung einmal – auch wenn die App
+geschlossen ist. Zusätzlich wird beim Start des Add-ons geprüft (falls der Pi zur Prüfzeit aus war) und direkt nach
+dem Speichern (ein neuer Vertrag, dessen Erinnerungstag schon vorbei ist, meldet sich dann sofort). Die Vertragskarte
+zeigt den Termin und „✅ gesendet“. Mit **🧪 Erinnerung jetzt testen** im Vertrag lässt sich die Nachricht vorab ausprobieren.
+
 ## Benachrichtigungen testen
 
 Tab **Zähler → 🔔 Benachrichtigung → Testen**: Gerät wählen (alle `notify.mobile_app_…`-Dienste, also Handys mit

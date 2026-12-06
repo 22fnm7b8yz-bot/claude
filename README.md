@@ -217,7 +217,10 @@ Fünfte Web-App im Ordner `zaehler/`: **Zählerstände für Strom, Gas und Wasse
 - Arbeitspreis (ct/kWh bzw. €/m³), Grundpreis und **Abschlag** pro Monat; Eingaben wie `150/12` werden ausgerechnet
 - Auswertung je Vertrag: Verbrauch und Kosten bisher, Abschläge bisher, **Prognose** bis Vertragsende
   (Vorjahreszeitraum, sonst Durchschnitt), voraussichtliches **Guthaben oder Nachzahlung**, passender Abschlag,
-  Hinweis 90 Tage vor Vertragsende; Folgevertrag mit einem Tipp anlegen
+  Folgevertrag mit einem Tipp anlegen
+- **🔔 Erinnerung vor Vertragsende** je Vertrag: Tage vorher einstellbar; auf dem Raspberry Pi prüft das Add-on
+  einmal täglich (Uhrzeit einstellbar, Standard 09:00) und schickt sie über Home Assistant an die Companion App –
+  einmal, auch bei geschlossener App, mit Test-Knopf
 
 **📊 Verbrauch**
 - Tatsächlicher Verbrauch aus den Zählerständen (zwischen zwei Ablesungen gleichmäßig verteilt)
