@@ -117,6 +117,8 @@ export function normalizeState(raw) {
       number: str(m.number),
       decimals: Math.min(4, Math.max(0, Math.round(num(m.decimals, TYPES[m.type].decimals)))),
       factor: m.type === 'gas' ? num(m.factor, DEFAULT_GAS_FACTOR) : null,
+      brennwert: m.type === 'gas' ? num(m.brennwert) : null, // kWh/m³, von der Gasrechnung
+      zustand: m.type === 'gas' ? num(m.zustand) : null, // Zustandszahl
       note: str(m.note),
     }));
   const ids = new Set(meters.map((m) => m.id));
@@ -146,6 +148,8 @@ export function normalizeState(raw) {
       basePrice: num(c.basePrice, 0), // Grundpreis € je Monat
       advance: num(c.advance, 0), // Abschlag € je Monat
       factor: num(c.factor), // nur Gas, leer = Wert des Zählers
+      brennwert: num(c.brennwert),
+      zustand: num(c.zustand),
       notice: str(c.notice), // Kündigungsfrist als Text
       reminder: normalizeReminder(c.reminder),
       note: str(c.note),
@@ -251,6 +255,14 @@ export function gasFactor(meter, contract) {
   if (meter.type !== 'gas') return 1;
   return (contract && contract.factor) || meter.factor || DEFAULT_GAS_FACTOR;
 }
+/** Woher der Gas-Faktor an einem Tag kommt: Vertrag, Zähler oder Standardwert. */
+export function gasFactorSource(meter, contracts, date) {
+  const c = contractAt(contracts, date);
+  if (c && c.factor) return { factor: c.factor, source: 'vertrag', contract: c };
+  if (meter.factor && meter.factor !== DEFAULT_GAS_FACTOR) return { factor: meter.factor, source: 'zaehler' };
+  return { factor: meter.factor || DEFAULT_GAS_FACTOR, source: 'standard' };
+}
+
 /** Verbrauch in der Abrechnungseinheit: kWh für Strom und Gas, m³ für Wasser. */
 export function toEnergy(meter, amount, contract) {
   if (amount == null) return null;

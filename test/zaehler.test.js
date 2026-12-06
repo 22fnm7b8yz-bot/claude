@@ -323,3 +323,18 @@ test('Server verschickt Vertragserinnerung über Home Assistant, einmal', async 
     server.close();
   }
 });
+
+test('Gas: Herkunft des Umrechnungsfaktors (Vertrag, Zähler, Standard)', async () => {
+  const { gasFactorSource, DEFAULT_GAS_FACTOR } = await import('../zaehler/lib.js');
+  const st = normalizeState({
+    meters: [{ id: 'g', type: 'gas', name: 'Gas', brennwert: '11,2', zustand: '0,95' }],
+    contracts: [{ id: 'c', meterId: 'g', start: '2026-01-01', end: '2026-12-31', factor: 10.64, brennwert: 11.2, zustand: 0.95 }],
+  });
+  assert.equal(st.meters[0].brennwert, 11.2);
+  assert.equal(st.contracts[0].zustand, 0.95);
+  const m = st.meters[0];
+  assert.equal(gasFactorSource(m, st.contracts, '2026-06-01').source, 'vertrag');
+  assert.equal(gasFactorSource(m, st.contracts, '2027-06-01').source, 'standard');
+  assert.equal(m.factor, DEFAULT_GAS_FACTOR);
+  assert.deepEqual(gasFactorSource({ ...m, factor: 10.8 }, [], '2027-06-01'), { factor: 10.8, source: 'zaehler' });
+});
