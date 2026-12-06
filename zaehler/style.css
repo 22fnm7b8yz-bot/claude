@@ -45,7 +45,9 @@ body {
 a { color: inherit; }
 h1, h2 { line-height: 1.2; }
 h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
-.page-title { font-size: 1.3rem; margin: .4rem 0; }
+.page-title { font-size: 1.3rem; margin: 0; }
+.page-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin: .2rem .2rem .7rem; }
+.page-head .btn { border-radius: 999px; padding: .3rem .9rem; }
 .small { font-size: .85rem; }
 .muted { color: var(--muted); }
 .good { color: var(--good); }

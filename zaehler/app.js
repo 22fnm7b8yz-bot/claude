@@ -584,8 +584,8 @@ function lineChart(readings, m) {
 function renderContracts() {
   const t = today();
   view.innerHTML = `
-    <div class="row between"><h2 class="page-title">Verträge</h2>
-      <button type="button" class="btn primary" id="add-contract">+ Vertrag</button></div>
+    <div class="page-head"><h2 class="page-title">Verträge</h2>
+      <button type="button" class="btn primary small" id="add-contract">+ Vertrag</button></div>
     ${state.meters.map((m) => {
       const cs = contractsOf(state, m.id);
       const series = cumulative(readingsOf(state, m.id));
@@ -751,8 +751,8 @@ function calc(input) {
 
 function renderMore() {
   view.innerHTML = `
-    <div class="row between"><h2 class="page-title">Zähler</h2>
-      <button type="button" class="btn primary" id="add-meter">+ Zähler</button></div>
+    <div class="page-head"><h2 class="page-title">Zähler</h2>
+      <button type="button" class="btn primary small" id="add-meter">+ Zähler</button></div>
     <section class="card">
       <ul class="meters">${state.meters.map((m) => {
         const n = state.readings.filter((r) => r.meterId === m.id).length;
