@@ -84,8 +84,11 @@ export function uid() {
 
 // ---------- Daten ----------
 
+export const DEFAULT_SETTINGS = { notifyService: '', timeZone: '' };
+export const DEFAULT_REMINDER = { enabled: true, days: 60, time: '09:00' };
+
 export function emptyState() {
-  return { version: 1, meters: [], readings: [], contracts: [] };
+  return { version: 1, meters: [], readings: [], contracts: [], settings: { ...DEFAULT_SETTINGS } };
 }
 
 export function defaultMeters() {
@@ -144,9 +147,25 @@ export function normalizeState(raw) {
       advance: num(c.advance, 0), // Abschlag € je Monat
       factor: num(c.factor), // nur Gas, leer = Wert des Zählers
       notice: str(c.notice), // Kündigungsfrist als Text
+      reminder: normalizeReminder(c.reminder),
       note: str(c.note),
     }));
-  return { version: 1, meters: meters.length ? meters : defaultMeters(), readings: sortReadings(readings), contracts };
+  const st = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+  const settings = {
+    notifyService: /^[a-z0-9_]{1,100}$/.test(st.notifyService || '') ? st.notifyService : '',
+    timeZone: str(st.timeZone),
+  };
+  return { version: 1, meters: meters.length ? meters : defaultMeters(), readings: sortReadings(readings), contracts, settings };
+}
+
+export function normalizeReminder(r) {
+  if (!r || typeof r !== 'object') return { ...DEFAULT_REMINDER };
+  const days = Math.round(num(r.days, DEFAULT_REMINDER.days));
+  return {
+    enabled: r.enabled !== false,
+    days: Math.min(730, Math.max(0, days)),
+    time: /^\d{2}:\d{2}$/.test(r.time || '') ? r.time : DEFAULT_REMINDER.time,
+  };
 }
 
 export function sortReadings(list) {
@@ -351,6 +370,70 @@ export function contractReport(meter, contract, series, today) {
     daysLeft: Math.max(0, daysBetween(today, endExcl)),
     status: today < start ? 'future' : today >= endExcl ? 'ended' : 'running',
   };
+}
+
+// ---------- Erinnerung vor Vertragsende ----------
+
+/** Tag der Erinnerung: so viele Tage vor dem letzten Vertragstag. */
+export function reminderDate(contract) {
+  return addDays(contract.end, -contract.reminder.days);
+}
+
+/** Abstand der Zeitzone zu UTC in Minuten zu einem Zeitpunkt (z. B. +60 für Europe/Berlin im Winter). */
+export function zoneOffset(ms, timeZone) {
+  try {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
+    const asUtc = Date.UTC(+parts.year, parts.month - 1, +parts.day, +parts.hour % 24, +parts.minute, +parts.second);
+    return Math.round((asUtc - Math.floor(ms / 1000) * 1000) / 60000);
+  } catch {
+    return -new Date(ms).getTimezoneOffset();
+  }
+}
+
+/** Ortszeit (Datum + Uhrzeit in einer Zeitzone) → Zeitpunkt in ms. Ohne Zeitzone: Zeitzone des Rechners. */
+export function zonedTime(date, time, timeZone) {
+  const [y, m, d] = date.split('-').map(Number);
+  const [h, min] = time.split(':').map(Number);
+  if (!timeZone) return new Date(y, m - 1, d, h, min).getTime();
+  const guess = Date.UTC(y, m - 1, d, h, min);
+  const first = guess - zoneOffset(guess, timeZone) * 60000;
+  return guess - zoneOffset(first, timeZone) * 60000; // zweiter Schritt für den Tag der Zeitumstellung
+}
+
+/** Zeitpunkt der Erinnerung für einen Vertrag (oder null, wenn ausgeschaltet). */
+export function reminderTime(contract, timeZone) {
+  if (!contract.reminder?.enabled) return null;
+  return zonedTime(reminderDate(contract), contract.reminder.time, timeZone);
+}
+
+/** Schlüssel einer Erinnerung – ändert sich der Termin, wird neu erinnert. */
+export const reminderKey = (c) => `${c.id}:${reminderDate(c)}:${c.reminder.time}`;
+
+export function reminderText(state, contract, today) {
+  const meter = state.meters.find((m) => m.id === contract.meterId);
+  const type = meter ? TYPES[meter.type] : null;
+  const left = daysBetween(today, contract.end) + 1;
+  const what = `${type ? `${type.icon} ${meter.name}` : 'Vertrag'}${contract.provider ? ` (${contract.provider})` : ''}`;
+  return {
+    title: `${what}: Vertrag endet bald`,
+    message: `Der Vertrag endet am ${formatDate(contract.end)}${left > 0 ? ` – in ${left} ${left === 1 ? 'Tag' : 'Tagen'}` : ''}.`
+      + `${contract.notice ? ` Kündigungsfrist: ${contract.notice}.` : ''} Jetzt Angebote vergleichen oder kündigen.`,
+  };
+}
+
+/**
+ * Fällige Erinnerungen: Zeitpunkt erreicht, Vertrag noch nicht vorbei, noch nicht gesendet.
+ * `sent` ist eine Menge bereits gesendeter Schlüssel.
+ */
+export function dueReminders(state, now, sent) {
+  const tz = state.settings?.timeZone || '';
+  return state.contracts.filter((c) => {
+    const at = reminderTime(c, tz);
+    if (at == null || at > now || sent.has(reminderKey(c))) return false;
+    return now < zonedTime(addDays(c.end, 1), '00:00', tz);
+  });
 }
 
 // ---------- Prüfen ----------

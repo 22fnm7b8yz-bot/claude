@@ -116,6 +116,14 @@ export function createNotifier({ file, ha, now = Date.now, keep = 20 }) {
       await persist();
       return job;
     },
+    /** Bereits erledigte Sendung (z. B. Vertragserinnerung) in den Verlauf schreiben. */
+    async record(entry) {
+      await load();
+      const job = { id: now().toString(36) + Math.random().toString(36).slice(2, 6), created: now(), at: now(), ...entry };
+      jobs.push(job);
+      await persist();
+      return job;
+    },
     async remove(id) {
       await load();
       jobs = jobs.filter((j) => j.id !== id);

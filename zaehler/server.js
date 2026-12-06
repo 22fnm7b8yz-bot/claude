@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { haClient, createNotifier } from './notify.js';
+import { normalizeState, dueReminders, reminderKey, reminderText, reminderTime, toDateStr } from './lib.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const TYPES = {
@@ -63,6 +64,38 @@ export function createServer({
     try { return JSON.parse(await readFile(stateFile, 'utf8')); } catch { return { rev: 0, data: null }; }
   }
 
+  // Erinnerungen vor Vertragsende: regelmäßig prüfen, gesendete merken (auch über Neustarts)
+  const retryAfter = new Map();
+  const sentFile = path.join(dataDir, 'reminders-sent.json');
+  let checking = Promise.resolve();
+  function checkReminders() {
+    checking = checking.then(async () => {
+      const { data } = await loadState();
+      if (!data || !ha.available) return [];
+      const state = normalizeState(data);
+      let sent;
+      try { sent = new Set(JSON.parse(await readFile(sentFile, 'utf8'))); } catch { sent = new Set(); }
+      const due = dueReminders(state, now(), sent).filter((c) => !(retryAfter.get(reminderKey(c)) > now()));
+      const service = state.settings.notifyService;
+      if (!due.length || !service) return [];
+      const results = [];
+      for (const c of due) {
+        const { title, message } = reminderText(state, c, toDateStr(new Date(now())));
+        let status = 'sent';
+        let error = null;
+        try { await ha.send(service, { title, message, data: { tag: `vertrag-${c.id}` } }); } catch (e) { status = 'failed'; error = e.message; }
+        // Fehlgeschlagene nicht als gesendet merken → beim nächsten Durchlauf erneut versuchen (höchstens stündlich)
+        if (status === 'sent') sent.add(reminderKey(c));
+        else retryAfter.set(reminderKey(c), now() + 3600e3);
+        await notifier.record({ service, title, message, status, error, sentAt: now(), kind: 'vertrag', planned: reminderTime(c, state.settings.timeZone) });
+        results.push({ id: c.id, status, error });
+      }
+      await writeAtomic(sentFile, JSON.stringify([...sent]));
+      return results;
+    }).catch((e) => { console.warn('[erinnerung]', e.message); return []; });
+    return checking;
+  }
+
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const p = url.pathname;
@@ -79,6 +112,7 @@ export function createServer({
           if (!body.data || typeof body.data !== 'object') return send(res, 400, { error: 'Daten fehlen' });
           const next = { rev: current.rev + 1, saved: new Date(now()).toISOString(), data: body.data };
           await writeAtomic(stateFile, JSON.stringify(next));
+          checkReminders(); // geänderte Erinnerungen gleich berücksichtigen
           return send(res, 200, { rev: next.rev });
         }
         return send(res, 405, { error: 'Methode nicht erlaubt' });
@@ -108,6 +142,29 @@ export function createServer({
         return send(res, 405, { error: 'Methode nicht erlaubt' });
       }
 
+      if (p === '/api/reminders' && req.method === 'GET') {
+        let sent = [];
+        try { sent = JSON.parse(await readFile(sentFile, 'utf8')); } catch { /* noch nichts gesendet */ }
+        return send(res, 200, { sent });
+      }
+      // Vertragserinnerung sofort als Test schicken (an das eingestellte oder mitgegebene Gerät)
+      if (p === '/api/reminders/test' && req.method === 'POST') {
+        const body = await readJson(req, 10e3);
+        const state = normalizeState((await loadState()).data);
+        const c = state.contracts.find((x) => x.id === body.contractId);
+        if (!c) return send(res, 404, { error: 'Vertrag nicht gefunden – erst speichern.' });
+        const service = body.service || state.settings.notifyService;
+        if (!service) return send(res, 400, { error: 'Bitte oben unter „Erinnerungen“ ein Gerät auswählen.' });
+        const { title, message } = reminderText(state, c, toDateStr(new Date(now())));
+        try {
+          await ha.send(service, { title: `🧪 ${title}`, message, data: { tag: `vertrag-${c.id}` } });
+          await notifier.record({ service, title: `🧪 ${title}`, message, status: 'sent', sentAt: now(), kind: 'vertrag-test' });
+          return send(res, 200, { status: 'sent' });
+        } catch (e) {
+          await notifier.record({ service, title: `🧪 ${title}`, message, status: 'failed', error: e.message, sentAt: now(), kind: 'vertrag-test' });
+          return send(res, 502, { error: e.message });
+        }
+      }
       if (p === '/api/notify/services') return send(res, 200, await ha.services());
       if (p === '/api/notify') {
         if (req.method === 'GET') return send(res, 200, { now: now(), jobs: await notifier.list() });
@@ -128,8 +185,15 @@ export function createServer({
     }
   });
   server.notifier = notifier;
-  server.on('listening', () => notifier.start());
-  server.on('close', () => notifier.stop());
+  server.checkReminders = checkReminders;
+  let reminderTimer = null;
+  server.on('listening', () => {
+    notifier.start();
+    reminderTimer = setInterval(checkReminders, 60e3);
+    reminderTimer.unref?.();
+    checkReminders();
+  });
+  server.on('close', () => { notifier.stop(); clearInterval(reminderTimer); });
   return server;
 }
 

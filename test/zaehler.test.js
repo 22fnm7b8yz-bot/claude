@@ -227,3 +227,69 @@ test('Server: Daten, Fotos und Benachrichtigungen über die API', async () => {
     server.close();
   }
 });
+
+// ---------- Erinnerung vor Vertragsende ----------
+
+import { reminderDate, zonedTime, dueReminders, reminderKey, reminderText, normalizeReminder } from '../zaehler/lib.js';
+
+const contractState = (reminder, extra = {}) => normalizeState({
+  meters: [{ id: 'strom', type: 'strom', name: 'Strom' }],
+  contracts: [{ id: 'c1', meterId: 'strom', provider: 'Stadtwerke', start: '2026-01-01', end: '2026-12-31', notice: '1 Monat', reminder }],
+  settings: { notifyService: 'mobile_app_pixel_7', timeZone: 'Europe/Berlin', ...extra },
+});
+
+test('Erinnerung: Termin, Zeitzone und Standardwerte', () => {
+  assert.deepEqual(normalizeReminder(undefined), { enabled: true, days: 60, time: '09:00' });
+  assert.deepEqual(normalizeReminder({ enabled: false, days: '30', time: 'x' }), { enabled: false, days: 30, time: '09:00' });
+  const st = contractState({ days: 30, time: '08:15' });
+  assert.equal(reminderDate(st.contracts[0]), '2026-12-01');
+  assert.equal(new Date(zonedTime('2026-12-01', '08:15', 'Europe/Berlin')).toISOString(), '2026-12-01T07:15:00.000Z');
+  assert.equal(new Date(zonedTime('2026-07-01', '08:15', 'Europe/Berlin')).toISOString(), '2026-07-01T06:15:00.000Z');
+  const { title, message } = reminderText(st, st.contracts[0], '2026-12-01');
+  assert.match(title, /Strom \(Stadtwerke\): Vertrag endet bald/);
+  assert.match(message, /31\.12\.2026 – in 31 Tagen\. Kündigungsfrist: 1 Monat\./);
+});
+
+test('Erinnerung: fällig erst ab Termin, nur einmal, nicht nach Vertragsende, nicht wenn aus', () => {
+  const st = contractState({ days: 30, time: '09:00' });
+  const at = (iso) => Date.parse(iso);
+  assert.equal(dueReminders(st, at('2026-12-01T07:59:00Z'), new Set()).length, 0); // 08:59 in Berlin
+  assert.equal(dueReminders(st, at('2026-12-01T08:00:00Z'), new Set()).length, 1);
+  assert.equal(dueReminders(st, at('2026-12-01T08:00:00Z'), new Set([reminderKey(st.contracts[0])])).length, 0);
+  assert.equal(dueReminders(st, at('2027-01-01T10:00:00Z'), new Set()).length, 0); // Vertrag vorbei
+  assert.equal(dueReminders(contractState({ enabled: false }), at('2026-12-15T10:00:00Z'), new Set()).length, 0);
+  // Termin geändert → neuer Schlüssel → erneut fällig
+  const st2 = contractState({ days: 20, time: '09:00' });
+  assert.notEqual(reminderKey(st2.contracts[0]), reminderKey(st.contracts[0]));
+});
+
+test('Server verschickt Vertragserinnerung über Home Assistant, einmal', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'zaehler-'));
+  const { sent, client } = fakeHa();
+  let clock = Date.parse('2026-12-01T07:00:00Z');
+  const server = createServer({ dataDir: dir, ha: client, now: () => clock }).listen(0);
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const data = contractState({ days: 30, time: '09:00' });
+    await fetch(`${base}/api/state`, { method: 'PUT', body: JSON.stringify({ rev: 0, data }) });
+    await server.checkReminders();
+    assert.equal(sent.length, 0); // noch 08:00 in Berlin
+    clock = Date.parse('2026-12-01T08:00:30Z');
+    await server.checkReminders();
+    await server.checkReminders();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].service, 'mobile_app_pixel_7');
+    assert.match(sent[0].title, /Vertrag endet bald/);
+    assert.deepEqual((await (await fetch(`${base}/api/reminders`)).json()).sent, [reminderKey(data.contracts[0])]);
+    const hist = (await (await fetch(`${base}/api/notify`)).json()).jobs;
+    assert.equal(hist[0].kind, 'vertrag');
+    // Test-Knopf
+    const t = await fetch(`${base}/api/reminders/test`, { method: 'POST', body: JSON.stringify({ contractId: 'c1' }) });
+    assert.equal(t.status, 200);
+    assert.match(sent[1].title, /^🧪/);
+    assert.equal((await fetch(`${base}/api/reminders/test`, { method: 'POST', body: JSON.stringify({ contractId: 'x' }) })).status, 404);
+  } finally {
+    server.close();
+  }
+});
