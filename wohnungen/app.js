@@ -79,13 +79,12 @@ function searchKey(q) {
   return ['ort', 'radius', 'angebot', 'objekt'].map((k) => (q.get(k) || '').toLowerCase()).join('|');
 }
 
-$('#etagen').innerHTML = '<span class="muted">Etagentyp:</span>' + ETAGEN
-  .map((e) => `<label class="chip"><input type="checkbox" name="etage" value="${e.key}"><span>${e.label}</span></label>`).join('')
-  + '<span class="muted small">(nichts gewählt = alle)</span>';
+$('#etagen').innerHTML = '<span class="lbl">Etagentyp <span class="muted">· nichts gewählt = alle</span></span><div class="chips">' + ETAGEN
+  .map((e) => `<label class="chip"><input type="checkbox" name="etage" value="${e.key}"><span>${e.label}</span></label>`).join('') + '</div>';
 form.addEventListener('change', (e) => { if (e.target.name === 'objekt') toggleEtagen(); });
 
-$('#quellen').innerHTML = '<span class="muted">Portale:</span>' + Object.entries(SOURCE_NAMES)
-  .map(([id, name]) => `<label><input type="checkbox" name="quelle" value="${id}" checked> ${name}</label>`).join('');
+$('#quellen').innerHTML = Object.entries(SOURCE_NAMES)
+  .map(([id, name]) => `<label class="cell"><span><i class="dot src-${id}"></i>${name}</span><input type="checkbox" name="quelle" value="${id}" checked></label>`).join('');
 
 // ---------- Suche ----------
 async function search({ fresh = false, quiet = false } = {}) {
@@ -322,7 +321,7 @@ $('#save-search').onclick = async () => {
   store.set('saved', saved);
   if (state.data) updateSaved(q, state.data);
   $('#save-search').textContent = '★ gespeichert';
-  setTimeout(() => { $('#save-search').textContent = '☆ Suche speichern'; }, 2000);
+  setTimeout(() => { $('#save-search').textContent = '☆ Speichern'; }, 2000);
 };
 
 function updateSaved(q, data) {
@@ -343,7 +342,7 @@ function renderSaved() {
       <button type="button" class="primary" data-run="${i}">Suchen</button>
       <button type="button" data-del="${i}" title="Löschen">🗑</button>
     </div>`;
-  }).join('') : '<p class="card muted">Noch keine Suche gespeichert. Formular ausfüllen und „☆ Suche speichern“ tippen.</p>';
+  }).join('') : '<p class="card muted">Noch keine Suche gespeichert. Formular ausfüllen und „☆ Speichern“ tippen.</p>';
 }
 
 $('#saved').addEventListener('click', async (e) => {
