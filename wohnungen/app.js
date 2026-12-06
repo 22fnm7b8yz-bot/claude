@@ -27,9 +27,66 @@ const store = {
   set: (k, v) => localStorage.setItem('ws.' + k, JSON.stringify(v)),
 };
 let favs = {};                              // gemeinsame Merkliste vom Server: id → { listing, note, addedAt, addedBy, noteBy }
+// Pro Benutzer auf dem Server gespeichert; der Browser hält nur eine Kopie (falls der Server kurz weg ist)
 let hidden = new Set(store.get('hidden', []));
-let saved = store.get('saved', []);         // [{ name, query, lastIds, lastRun }]
+let saved = store.get('saved', []);         // [{ name, query, lastRun, lastCount, lastNew }]
 let seen = store.get('seen', {});           // searchKey → [ids]
+let userLoaded = false;
+let syncTimer = null;
+
+function persist() {
+  store.set('hidden', [...hidden]);
+  store.set('saved', saved);
+  store.set('seen', seen);
+  if (!userLoaded) return; // erst nach dem Laden vom Server zurückschreiben
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(pushUserData, 600);
+}
+
+async function pushUserData() {
+  clearTimeout(syncTimer);
+  syncTimer = null;
+  try {
+    await fetch('api/benutzer', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ saved, hidden: [...hidden], seen }),
+    });
+  } catch { /* nächster Versuch bei der nächsten Änderung */ }
+}
+
+// Mehrere gleichzeitige Aufrufe (Start, Tab-Wechsel, Zurückkehren) teilen sich eine Abfrage,
+// sonst könnte eine spätere Antwort die eben übernommenen Daten überschreiben
+let userLoading = null;
+function loadUserData() {
+  userLoading ||= fetchUserData().finally(() => { userLoading = null; });
+  return userLoading;
+}
+
+async function fetchUserData() {
+  try {
+    if (syncTimer) await pushUserData(); // eigene Änderungen zuerst sichern
+    const res = await fetch('api/benutzer');
+    if (!res.ok) return;
+    const d = await res.json();
+    const firstTime = !store.get('migrated', false);
+    if (firstTime) {
+      // Einmalig: was bisher nur in diesem Browser lag, mit dem Server zusammenführen
+      const queries = new Set(d.saved.map((s) => s.query));
+      d.saved.push(...saved.filter((s) => !queries.has(s.query)));
+      d.hidden = [...new Set([...d.hidden, ...hidden])];
+    }
+    // "gesehen" darf immer zusammengeführt werden (schadet nie)
+    for (const [k, ids] of Object.entries(seen)) d.seen[k] = [...new Set([...(d.seen[k] || []), ...ids])].slice(-1500);
+    saved = d.saved;
+    hidden = new Set(d.hidden);
+    seen = d.seen;
+    userLoaded = true;
+    store.set('migrated', true);
+    persist();
+    if (currentTab() === 'suchen') renderSaved(); else if (currentTab() === 'suche' && state.data) render();
+  } catch { /* Server nicht erreichbar – lokale Kopie wird benutzt */ }
+}
 
 const SOURCE_NAMES = { immoscout: 'ImmoScout24', kleinanzeigen: 'Kleinanzeigen' };
 let state = { data: null, newIds: new Set(), loading: false };
@@ -103,8 +160,10 @@ async function search({ fresh = false, quiet = false } = {}) {
     const before = new Set(seen[key] || []);
     const isFirst = !seen[key];
     state.newIds = new Set(isFirst ? [] : data.listings.map((l) => l.id).filter((id) => !before.has(id)));
-    seen[key] = [...new Set([...before, ...data.listings.map((l) => l.id)])].slice(-3000);
-    store.set('seen', seen);
+    delete seen[key]; // neu einsortieren: zuletzt benutzte Suche steht hinten
+    seen[key] = [...new Set([...before, ...data.listings.map((l) => l.id)])].slice(-1500);
+    for (const k of Object.keys(seen).slice(0, -12)) delete seen[k]; // höchstens 12 Suchen merken
+    persist();
     state.data = data;
     updateSaved(q, data);
     render();
@@ -240,7 +299,7 @@ document.addEventListener('click', async (e) => {
     await favApi('PUT', id, { note: note.trim() });
   } else if (act === 'hide') {
     hidden.has(id) ? hidden.delete(id) : hidden.add(id);
-    store.set('hidden', [...hidden]);
+    persist();
   }
   updateFavCount();
   if (currentTab() === 'merkliste') renderFavs(); else render();
@@ -286,7 +345,7 @@ async function migrateLocalFavs() {
 }
 
 // Änderungen der anderen sehen: beim Zurückkehren zur Seite und jede Minute
-document.addEventListener('visibilitychange', () => { if (!document.hidden) loadFavs(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadFavs(); loadUserData(); } });
 setInterval(() => { if (!document.hidden) loadFavs(); }, 60e3);
 
 function updateFavCount() {
@@ -318,7 +377,7 @@ $('#save-search').onclick = async () => {
   if (!name) return;
   saved = saved.filter((s) => s.query !== q.toString());
   saved.unshift({ name, query: q.toString(), lastRun: null, lastCount: null, lastNew: 0 });
-  store.set('saved', saved);
+  persist();
   if (state.data) updateSaved(q, state.data);
   $('#save-search').textContent = '★ gespeichert';
   setTimeout(() => { $('#save-search').textContent = '☆ Speichern'; }, 2000);
@@ -330,7 +389,7 @@ function updateSaved(q, data) {
   s.lastRun = data.fetchedAt;
   s.lastCount = data.listings.length;
   s.lastNew = state.newIds.size;
-  store.set('saved', saved);
+  persist();
 }
 
 function renderSaved() {
@@ -354,7 +413,7 @@ $('#saved').addEventListener('click', async (e) => {
     search();
   } else if (del && await ask('Diese gespeicherte Suche löschen?', null, 'Löschen')) {
     saved.splice(+del.dataset.del, 1);
-    store.set('saved', saved);
+    persist();
     renderSaved();
   }
 });
@@ -387,8 +446,9 @@ function showTab() {
   const tab = ['suche', 'merkliste', 'suchen'].includes(currentTab()) ? currentTab() : 'suche';
   for (const t of ['suche', 'merkliste', 'suchen']) $(`#tab-${t}`).hidden = t !== tab;
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
-  if (tab === 'merkliste') renderFavs();
-  if (tab === 'suchen') renderSaved();
+  // sofort mit dem bekannten Stand zeigen, dann frisch vom Server holen (Änderungen anderer Geräte)
+  if (tab === 'merkliste') { renderFavs(); loadFavs(); }
+  if (tab === 'suchen') { renderSaved(); loadUserData(); }
   if (tab === 'suche') render();
 }
 window.addEventListener('hashchange', showTab);
@@ -402,4 +462,5 @@ fillForm(startQ);
 updateFavCount();
 showTab();
 loadFavs();
+loadUserData();
 if (startQ.get('ort')) search();
