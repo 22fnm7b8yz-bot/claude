@@ -114,7 +114,9 @@ test('Daten normalisieren und CSV', () => {
     contracts: [{ meterId: 'g', start: '2026-01-01', price: '9,5' }],
   });
   assert.equal(n.meters.length, 1);
-  assert.equal(n.meters[0].factor, 10.8);
+  // Abrechnungswert vom Zähler in den Vertrag übertragen
+  assert.equal(n.contracts[0].factor, 10.8);
+  assert.equal(n.meters[0].factor, 10.5);
   assert.equal(n.readings.length, 1);
   assert.equal(n.readings[0].value, 12.5);
   assert.equal(n.contracts[0].end, '2026-12-31');
@@ -324,17 +326,50 @@ test('Server verschickt Vertragserinnerung über Home Assistant, einmal', async 
   }
 });
 
-test('Gas: Herkunft des Umrechnungsfaktors (Vertrag, Zähler, Standard)', async () => {
-  const { gasFactorSource, DEFAULT_GAS_FACTOR } = await import('../zaehler/lib.js');
+test('Gas: Faktor aus dem Vertrag, sonst geschätzt – mit Notiz', async () => {
+  const { gasFactorInfo, energyBetween } = await import('../zaehler/lib.js');
   const st = normalizeState({
-    meters: [{ id: 'g', type: 'gas', name: 'Gas', brennwert: '11,2', zustand: '0,95' }],
-    contracts: [{ id: 'c', meterId: 'g', start: '2026-01-01', end: '2026-12-31', factor: 10.64, brennwert: 11.2, zustand: 0.95 }],
+    meters: [{ id: 'g', type: 'gas', name: 'Gas' }],
+    contracts: [
+      { id: 'a', meterId: 'g', provider: 'GasAG', start: '2025-01-01', end: '2025-12-31', factor: 10, brennwert: 10.5, zustand: 0.9524 },
+      { id: 'b', meterId: 'g', provider: 'Stadtwerke', start: '2026-01-01', end: '2026-06-30' }, // ohne Faktor
+    ],
   });
-  assert.equal(st.meters[0].brennwert, 11.2);
-  assert.equal(st.contracts[0].zustand, 0.95);
-  const m = st.meters[0];
-  assert.equal(gasFactorSource(m, st.contracts, '2026-06-01').source, 'vertrag');
-  assert.equal(gasFactorSource(m, st.contracts, '2027-06-01').source, 'standard');
-  assert.equal(m.factor, DEFAULT_GAS_FACTOR);
-  assert.deepEqual(gasFactorSource({ ...m, factor: 10.8 }, [], '2027-06-01'), { factor: 10.8, source: 'zaehler' });
+  const [m] = st.meters;
+  const a = gasFactorInfo(m, st.contracts, '2025-05-01');
+  assert.equal(a.factor, 10);
+  assert.equal(a.estimated, false);
+  assert.match(a.note, /Brennwert 10,5 × Zustandszahl 0,9524, aus Vertrag „GasAG“ \(01\.01\.2025–31\.12\.2025\)/);
+  const b = gasFactorInfo(m, st.contracts, '2026-03-01');
+  assert.equal(b.estimated, true);
+  assert.match(b.note, /geschätzt \(Vertrag „Stadtwerke“ .* ohne Umrechnungswert\) – Wert aus Vertrag „GasAG“/);
+  const none = gasFactorInfo(m, st.contracts, '2027-03-01');
+  assert.match(none.note, /kein Vertrag für diesen Zeitraum/);
+  assert.equal(none.factor, 10); // zeitlich nächster Vertrag mit Faktor
+  assert.match(gasFactorInfo(m, [], '2027-03-01').note, /Durchschnittswert 10,5/);
+  // Zähler ohne Verträge: alter Zählerwert bleibt als Schätzung
+  const legacy = normalizeState({ meters: [{ id: 'g', type: 'gas', factor: 11 }] });
+  assert.equal(legacy.meters[0].factor, 11);
+  assert.match(gasFactorInfo(legacy.meters[0], [], '2026-01-01').note, /früher am Zähler/);
+
+  // kWh je Abschnitt mit dem jeweils gültigen Faktor: 1 m³/Tag über den Jahreswechsel
+  const series = cumulative([R('2025-12-22', 0), R('2026-01-11', 20)]);
+  const st2 = normalizeState({ meters: [{ id: 'g', type: 'gas' }], contracts: [
+    { id: 'a', meterId: 'g', start: '2025-01-01', end: '2025-12-31', factor: 10 },
+    { id: 'b', meterId: 'g', start: '2026-01-01', end: '2026-12-31', factor: 11 },
+  ] });
+  const e = energyBetween(st2.meters[0], st2.contracts, series, '2025-12-22', '2026-01-11');
+  close(e.m3, 20);
+  close(e.energy, 10 * 10 + 10 * 11);
+  assert.equal(e.parts.length, 2);
+  assert.equal(e.estimated, false);
+});
+
+test('Gas: übernommener Zählerwert ist im Vertrag als „vom Zähler übernommen“ gekennzeichnet', async () => {
+  const { gasFactorInfo } = await import('../zaehler/lib.js');
+  const st = normalizeState({ meters: [{ id: 'g', type: 'gas', factor: 10.9 }], contracts: [{ id: 'b', meterId: 'g', start: '2026-01-01', end: '2026-12-31' }] });
+  assert.equal(st.contracts[0].factorOrigin, 'zaehler');
+  assert.match(gasFactorInfo(st.meters[0], st.contracts, '2026-05-01').note, /vom Zähler übernommen/);
+  // zweites Normalisieren ändert nichts mehr
+  assert.deepEqual(normalizeState(st).contracts, st.contracts);
 });

@@ -1,8 +1,8 @@
 import {
   TYPES, TYPE_IDS, DEFAULT_GAS_FACTOR, parseNumber, fmt, fmtEuro, round, toDateStr, addDays, addMonths, monthsBetween,
   daysBetween, formatDate, uid, normalizeState, readingsOf, contractsOf, cumulative, dailyRate, consumption,
-  intervals, gasFactor, contractAt, periodSeries, contractReport, checkReading, pickReading, readingCandidates, toCsv,
-  DEFAULT_REMINDER, normalizeReminder, reminderDate, reminderKey, gasFactorSource,
+  intervals, contractAt, periodSeries, contractReport, checkReading, pickReading, readingCandidates, toCsv,
+  DEFAULT_REMINDER, normalizeReminder, reminderDate, reminderKey, gasFactorInfo, energyBetween,
 } from './lib.js';
 import { putPhoto, getPhoto, deletePhoto, clearPhotos, photoKeys, shrink, blobToDataUrl, dataUrlToBlob, localPhoto } from './photos.js';
 import { detectServer, isRemote, serverInfo, loadRemote, saveRemote, currentRev, api } from './store.js';
@@ -251,9 +251,11 @@ function bindReadingFields(form, m, editId) {
     if (prev && !r.reset) {
       const days = daysBetween(prev.date, r.date);
       const delta = r.value - prev.value;
-      const energy = m.type === 'gas' ? delta * gasFactor(m, contractAt(contractsOf(state, m.id), r.date)) : null;
+      const gi = m.type === 'gas' ? gasFactorInfo(m, contractsOf(state, m.id), r.date) : null;
+      const energy = gi ? delta * gi.factor : null;
       html += `<div class="delta"><span class="muted">Verbrauch seit ${formatDate(prev.date)} (${days} ${days === 1 ? 'Tag' : 'Tage'})</span>
-        <b>${delta >= 0 ? '+' : ''}${valueText(m, delta)}</b>${energy != null ? ` <span class="muted">≈ ${fmt(energy, 0)} kWh</span>` : ''}
+        <b>${delta >= 0 ? '+' : ''}${valueText(m, delta)}</b>${energy != null ? ` <span class="muted">≈ ${fmt(energy, 0)} kWh
+          (Faktor ${gi.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })}${gi.estimated ? ', geschätzt' : ', aus Vertrag'})</span>` : ''}
         ${days > 0 && delta >= 0 ? `<span class="muted">· ${fmt(delta / days, m.type === 'strom' ? 1 : 3)} ${unitOf(m)}/Tag</span>` : ''}</div>`;
     }
     const problems = checkReading(list, { ...r, id: editId || '' });
@@ -349,7 +351,7 @@ async function runOcr(m, form) {
 // ---------- Gas: Umrechnung m³ → kWh ----------
 
 /** Felder Brennwert × Zustandszahl = Faktor (im Zähler- und im Vertragsdialog). */
-function gasFields(v, { optional = false, fallback = DEFAULT_GAS_FACTOR } = {}) {
+function gasFields(v, { optional = false, fallback = null } = {}) {
   return `<div class="gas-box">
     <p class="small"><b>kWh = m³ × Brennwert × Zustandszahl</b> – beide Werte stehen auf der Gasrechnung
       (meist unter „Umrechnung“ oder „Thermische Gasabrechnung“).</p>
@@ -358,12 +360,14 @@ function gasFields(v, { optional = false, fallback = DEFAULT_GAS_FACTOR } = {}) 
       <label>Zustandszahl <input name="zustand" inputmode="decimal" placeholder="z. B. 0,9636" value="${numIn(v.zustand)}"></label>
     </div>
     <label>= Umrechnungsfaktor <span class="unit">kWh je m³</span>
-      <input name="factor" inputmode="decimal" value="${numIn(v.factor)}" ${optional ? `placeholder="leer = Wert des Zählers (${fmt(fallback, 4)})"` : ''}></label>
+      <input name="factor" inputmode="decimal" value="${numIn(v.factor)}" ${optional && fallback ? `placeholder="leer = geschätzt: ${fallback.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })}"` : ''}></label>
+    ${optional && fallback ? `<p class="small muted">Ohne Eintrag wird geschätzt: ${esc(fallback.note.replace(/^geschätzt \([^)]*\) – /, ''))}.</p>` : ''}
     <details class="small muted"><summary>Typische Werte</summary>
       <p>Brennwert H-Gas (in den meisten Regionen) etwa 10,0–11,5 kWh/m³, L-Gas (Teile Nordwestdeutschlands) etwa 8,5–10,0.
         Zustandszahl meist 0,93–0,98 – sie hängt vor allem von der Höhe des Wohnorts ab. Ergibt meist einen Faktor von 9,5–11.
         Die Werte legt der örtliche <b>Netzbetreiber</b> fest (nicht der Lieferant) und veröffentlicht sie auf seiner Webseite;
-        der Brennwert schwankt leicht von Monat zu Monat. Ohne Angabe rechnet die App mit ${fmt(DEFAULT_GAS_FACTOR, 1)}.</p>
+        der Brennwert schwankt leicht von Monat zu Monat. Gibt es für einen Zeitraum keinen Vertrag mit Umrechnungswert,
+        schätzt die App mit dem Wert des zeitlich nächsten Vertrags, sonst mit ${fmt(DEFAULT_GAS_FACTOR, 1)}.</p>
     </details>
   </div>`;
 }
@@ -380,20 +384,20 @@ function bindGasFields(form) {
   el.zustand.addEventListener('input', sync);
 }
 
-/** Hinweiszeile: mit welchem Faktor gerechnet wird, mit Link zum Ändern. */
+/** Hinweiszeile: mit welchem Faktor gerade gerechnet wird und woher er kommt – mit Link zum Vertrag. */
 function gasFactorHint(m) {
   if (m.type !== 'gas') return '';
-  const info = gasFactorSource(m, contractsOf(state, m.id), today());
-  const from = info.source === 'vertrag'
-    ? `aus dem Vertrag${info.contract.provider ? ` „${esc(info.contract.provider)}“` : ''}`
-    : info.source === 'zaehler' ? 'vom Zähler' : 'Standardwert';
-  return `<p class="small gas-hint ${info.source === 'standard' ? 'warn' : ''}">🔥 Umrechnung: <b>${info.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })} kWh je m³</b> (${from})
-    <button type="button" class="link" data-gas-edit="${info.source === 'vertrag' ? `c:${esc(info.contract.id)}` : `m:${esc(m.id)}`}">${info.source === 'standard' ? 'Wert von der Rechnung eintragen' : 'ändern'}</button></p>`;
+  const info = gasFactorInfo(m, contractsOf(state, m.id), today());
+  const target = info.contract ? `c:${esc(info.contract.id)}` : `new:${esc(m.id)}`;
+  const link = !info.estimated ? 'ändern' : info.contract ? 'Wert im Vertrag eintragen' : 'Vertrag anlegen';
+  return `<p class="small gas-hint ${info.estimated ? 'warn' : ''}">🔥 Umrechnung: <b>${info.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })} kWh je m³</b>
+    <span class="muted">– ${esc(info.note)}</span> <button type="button" class="link" data-gas-edit="${target}">${link}</button></p>`;
 }
 function bindGasHint(root) {
   $$('[data-gas-edit]', root).forEach((b) => b.addEventListener('click', () => {
     const [kind, id] = b.dataset.gasEdit.split(':');
-    if (kind === 'c') editContract(id); else editMeter(id, () => route());
+    if (kind === 'c') editContract(id);
+    else { ui.meter = id; editContract(null); }
   }));
 }
 
@@ -402,21 +406,31 @@ function bindGasHint(root) {
 function renderList() {
   const m = currentMeter();
   const rows = intervals(readingsOf(state, m.id)).reverse();
+  const contracts = contractsOf(state, m.id);
+  const series = cumulative(readingsOf(state, m.id));
+  const gasKwh = (r) => {
+    if (m.type !== 'gas' || r.delta == null || !r.days) return '';
+    const eb = energyBetween(m, contracts, series, addDays(r.date, -r.days), r.date);
+    const f = [...new Set(eb.parts.map((p) => p.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })))].join(' / ');
+    return ` · ≈ ${fmt(eb.energy, 0)} kWh <span title="${esc(eb.parts.map((p) => p.info.note).join(' | '))}">(Faktor ${f}${eb.estimated ? ', geschätzt' : ''})</span>`;
+  };
   view.innerHTML = `
     ${meterChips(m.id)}
     <section class="card">
       <h2>${TYPES[m.type].icon} ${esc(m.name)} – ${rows.length} ${rows.length === 1 ? 'Stand' : 'Stände'}</h2>
+      ${gasFactorHint(m)}
       ${rows.length ? `<ul class="readings">${rows.map((r) => `
         <li><button type="button" class="reading" data-edit="${esc(r.id)}">
           <span class="r-date">${formatDate(r.date)}${r.photo ? ' <span title="mit Foto">📷</span>' : ''}</span>
           <span class="r-value">${valueText(m, r.value)}</span>
           <span class="r-delta muted small">${r.reset ? '🔄 Zählerwechsel' : r.delta == null ? 'erster Stand'
-            : `+${fmt(r.delta, m.decimals)} in ${r.days} T.${r.perDay != null ? ` · ${fmt(r.perDay, m.type === 'strom' ? 1 : 3)}/Tag` : ''}`}</span>
+            : `+${fmt(r.delta, m.decimals)} in ${r.days} T.${r.perDay != null ? ` · ${fmt(r.perDay, m.type === 'strom' ? 1 : 3)}/Tag` : ''}${gasKwh(r)}`}</span>
           ${r.note ? `<span class="r-note small">${esc(r.note)}</span>` : ''}
         </button></li>`).join('')}</ul>`
         : `<p class="muted">Noch keine Stände. <a href="#erfassen">Jetzt ablesen</a></p>`}
     </section>`;
   bindMeterChips(view, renderList);
+  bindGasHint(view);
   $$('[data-edit]').forEach((b) => b.addEventListener('click', () => editReading(b.dataset.edit)));
 }
 
@@ -482,35 +496,50 @@ function renderStats() {
   if (ui.mode === 'kwh' && !isGas) ui.mode = 'menge';
   const unit = ui.mode === 'kosten' ? '€' : ui.mode === 'kwh' ? 'kWh' : unitOf(m);
   const decimals = ui.mode === 'kosten' ? 2 : unit === 'kWh' ? 0 : m.type === 'strom' ? 0 : 1;
-  // Menge eines Zeitraums umrechnen: m³ → kWh (Gas) bzw. → € mit dem jeweils gültigen Vertrag
+  // Menge eines Zeitraums umrechnen: Gas je Abschnitt mit dem Faktor des gültigen Vertrags (sonst geschätzt),
+  // Kosten mit den Preisen des Vertrags in der Mitte des Zeitraums
   const convert = (p) => {
-    if (p.amount == null) return null;
-    const mid = addDays(p.start, Math.floor(daysBetween(p.start, p.end) / 2));
-    const c = contractAt(contracts, mid);
-    if (ui.mode === 'kwh') return p.amount * gasFactor(m, c);
+    if (p.amount == null) return { v: null };
+    const eb = isGas && ui.mode !== 'menge' ? energyBetween(m, contracts, series, p.from, p.to) : null;
+    const extra = eb ? { est: eb.estimated, factorNote: factorSummary(eb) } : {};
+    if (ui.mode === 'kwh') return { v: eb.energy, ...extra };
     if (ui.mode === 'kosten') {
-      if (!c) return null;
-      const energy = isGas ? p.amount * gasFactor(m, c) : p.amount;
+      const mid = addDays(p.start, Math.floor(daysBetween(p.start, p.end) / 2));
+      const c = contractAt(contracts, mid);
+      if (!c) return { v: null, ...extra };
+      const energy = isGas ? eb.energy : p.amount;
       const price = m.type === 'wasser' ? c.price : c.price / 100;
-      return energy * price + c.basePrice * p.share * (daysBetween(p.start, p.end) / 30.4375);
+      return { v: energy * price + c.basePrice * p.share * (daysBetween(p.start, p.end) / 30.4375), ...extra };
     }
-    return p.amount;
+    return { v: p.amount };
   };
 
   const t = today();
   const from = ui.range === 'all' ? undefined : addMonths(`${t.slice(0, 7)}-01`, -(Number(ui.range) - 1));
   const months = series.length >= 2 ? periodSeries(series, { from, to: series[series.length - 1].date }) : [];
   const years = series.length >= 2 ? periodSeries(series, { unit: 'year' }) : [];
-  const monthData = months.map((p) => ({ ...p, v: convert(p) }));
-  const yearData = years.map((p) => ({ ...p, v: convert(p) }));
+  const monthData = months.map((p) => ({ ...p, ...convert(p) }));
+  const yearData = years.map((p) => ({ ...p, ...convert(p) }));
 
   const rate = dailyRate(series);
   const last365 = series.length >= 2 ? consumption(series, addDays(series[series.length - 1].date, -365), series[series.length - 1].date) : null;
-  const toUnit = (a) => (a == null ? null : ui.mode === 'kwh' ? a * gasFactor(m, contractAt(contracts, t)) : a);
   const yearNow = t.slice(0, 4);
-  const sameRangeNow = consumption(series, `${yearNow}-01-01`, series.length ? series[series.length - 1].date : t);
   const lastDate = series.length ? series[series.length - 1].date : null;
+  const firstDate = series.length ? series[0].date : null;
+  const sameRangeNow = consumption(series, `${yearNow}-01-01`, lastDate || t);
   const sameRangePrev = lastDate ? consumption(series, `${yearNow - 1}-01-01`, addDays(lastDate, -365)) : null;
+  // In kWh: jeweils mit den Faktoren der Verträge im Zeitraum
+  const kwhOf = (from, to) => {
+    if (!from || !to) return null;
+    const a = from < firstDate ? firstDate : from;
+    return a < to ? energyBetween(m, contracts, series, a, to).energy : null;
+  };
+  const kwh = ui.mode === 'kwh' && lastDate ? {
+    last365: last365 == null ? null : kwhOf(addDays(lastDate, -365), lastDate),
+    rate: lastDate > firstDate ? kwhOf(firstDate, lastDate) / daysBetween(firstDate, lastDate) : null,
+    now: sameRangeNow == null ? null : kwhOf(`${yearNow}-01-01`, lastDate),
+  } : null;
+  const toUnit = (a, key) => (a == null ? null : kwh ? kwh[key] : a);
   const kpiUnit = ui.mode === 'kwh' ? 'kWh' : unitOf(m);
   const kpiDec = kpiUnit === 'kWh' ? 0 : 1;
   const change = sameRangeNow != null && sameRangePrev ? (sameRangeNow / sameRangePrev - 1) * 100 : null;
@@ -531,11 +560,11 @@ function renderStats() {
     ${series.length < 2 ? `<section class="card"><p class="muted">Für eine Auswertung werden mindestens zwei Zählerstände gebraucht.
       <a href="#erfassen">Zählerstand erfassen</a></p></section>` : `
     <div class="kpis">
-      <div class="kpi"><span class="k-label">Letzte 12 Monate</span><span class="k-value">${fmt(toUnit(last365), kpiDec)}<small> ${kpiUnit}</small></span>
+      <div class="kpi"><span class="k-label">Letzte 12 Monate</span><span class="k-value">${fmt(toUnit(last365, 'last365'), kpiDec)}<small> ${kpiUnit}</small></span>
         <span class="k-sub muted">${last365 == null ? 'noch nicht genug Daten' : 'gemessen'}</span></div>
-      <div class="kpi"><span class="k-label">Ø pro Tag</span><span class="k-value">${fmt(toUnit(rate), kpiUnit === 'kWh' ? 1 : 3)}<small> ${kpiUnit}</small></span>
-        <span class="k-sub muted">≈ ${fmt(toUnit(rate) * 30.4375, kpiDec)} pro Monat</span></div>
-      <div class="kpi"><span class="k-label">${yearNow} bisher</span><span class="k-value">${fmt(toUnit(sameRangeNow), kpiDec)}<small> ${kpiUnit}</small></span>
+      <div class="kpi"><span class="k-label">Ø pro Tag</span><span class="k-value">${fmt(toUnit(rate, 'rate'), kpiUnit === 'kWh' ? 1 : 3)}<small> ${kpiUnit}</small></span>
+        <span class="k-sub muted">≈ ${fmt(toUnit(rate, 'rate') * 30.4375, kpiDec)} pro Monat</span></div>
+      <div class="kpi"><span class="k-label">${yearNow} bisher</span><span class="k-value">${fmt(toUnit(sameRangeNow, 'now'), kpiDec)}<small> ${kpiUnit}</small></span>
         <span class="k-sub muted">${change == null ? 'kein Vorjahresvergleich' : `${Math.abs(change) < 0.5 ? '±' : change > 0 ? '▲' : '▼'} ${fmt(Math.abs(change), 0)} % zum Vorjahreszeitraum`}</span></div>
     </div>
     <section class="card">
@@ -543,7 +572,8 @@ function renderStats() {
         <button type="button" class="btn ghost small" id="toggle-table">${ui.table ? '📊 Diagramm' : '▤ Tabelle'}</button></div>
       ${ui.mode === 'kosten' && !contracts.length ? '<p class="msg warn">Für Kosten bitte unter „Verträge“ einen Vertrag mit Preisen anlegen.</p>' : ''}
       ${ui.table ? periodTable(monthData, unit, decimals) : barChart(monthData, { unit, decimals, color: `--c-${m.type}` })}
-      <p class="small muted">Zwischen zwei Ablesungen wird gleichmäßiger Verbrauch angenommen. Hellere Balken: Monat nur teilweise durch Zählerstände abgedeckt.</p>
+      <p class="small muted">Zwischen zwei Ablesungen wird gleichmäßiger Verbrauch angenommen. Hellere Balken: Monat nur teilweise durch Zählerstände abgedeckt.
+        ${isGas && ui.mode !== 'menge' ? 'Umrechnung in kWh je Zeitraum mit dem Faktor aus dem gültigen Vertrag; <b>gestrichelte Balken</b>: Faktor geschätzt (kein Vertrag mit Umrechnungswert). Details beim Antippen bzw. in der Tabelle.' : ''}</p>
     </section>
     <section class="card">
       <h2>Verbrauch je Jahr <span class="muted small">in ${unit}</span></h2>
@@ -562,8 +592,18 @@ function renderStats() {
 }
 
 function periodTable(data, unit, decimals) {
-  return `<div class="table-wrap"><table><thead><tr><th>Zeitraum</th><th class="num">Verbrauch (${unit})</th><th class="num">gemessen</th></tr></thead>
-    <tbody>${data.map((p) => `<tr><td>${esc(p.label)}</td><td class="num">${fmt(p.v, decimals)}</td><td class="num">${fmt(p.share * 100, 0)} %</td></tr>`).join('')}</tbody></table></div>`;
+  const withFactor = data.some((p) => p.factorNote);
+  return `<div class="table-wrap"><table><thead><tr><th>Zeitraum</th><th class="num">Verbrauch (${unit})</th><th class="num">gemessen</th>
+    ${withFactor ? '<th>Umrechnung (kWh je m³)</th>' : ''}</tr></thead>
+    <tbody>${data.map((p) => `<tr><td>${esc(p.label)}</td><td class="num">${fmt(p.v, decimals)}${p.est ? ' ≈' : ''}</td><td class="num">${fmt(p.share * 100, 0)} %</td>
+      ${withFactor ? `<td class="small">${p.factorNote || ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+}
+
+/** Verwendete Faktoren eines Zeitraums als kurzer Text (HTML). */
+function factorSummary(eb) {
+  const seen = new Map();
+  for (const part of eb.parts) seen.set(`${part.factor}|${part.info.note}`, part);
+  return [...seen.values()].map((part) => `<b>${part.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })}</b> – ${esc(part.info.note)}`).join('<br>');
 }
 
 function niceMax(v) {
@@ -592,7 +632,8 @@ function barChart(data, { unit, decimals, color, wide = false }) {
     ${data.map((d, i) => {
       const x = padL + i * slot + (slot - bw) / 2;
       const label = i % every === 0 ? `<text x="${x + bw / 2}" y="${H - 8}" class="axis" text-anchor="middle">${esc(d.label)}</text>` : '';
-      const tipText = `<b>${esc(d.label)}</b><br>${d.v == null ? 'keine Daten' : `${fmt(d.v, decimals)} ${unit}`}${d.v != null && d.share < 0.999 ? `<br><span>nur ${fmt(d.share * 100, 0)} % des Zeitraums gemessen</span>` : ''}`;
+      const tipText = `<b>${esc(d.label)}</b><br>${d.v == null ? 'keine Daten' : `${fmt(d.v, decimals)} ${unit}`}${d.v != null && d.share < 0.999 ? `<br><span>nur ${fmt(d.share * 100, 0)} % des Zeitraums gemessen</span>` : ''}`
+        + `${d.factorNote ? `<br><span>Umrechnung: ${d.factorNote}</span>` : ''}`;
       const hit = `<rect x="${padL + i * slot}" y="${padT}" width="${slot}" height="${H - padT - padB}" fill="transparent" data-tip="${esc(tipText)}"/>`;
       if (d.v == null || d.v <= 0) return label + hit;
       const top = y(d.v);
@@ -600,7 +641,8 @@ function barChart(data, { unit, decimals, color, wide = false }) {
       const r = Math.min(4, bw / 2, h);
       // oben abgerundet, unten gerade auf der Grundlinie
       const path = `M${x},${y(0)} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${y(0)} Z`;
-      return `<path d="${path}" fill="${fill}" ${d.share < 0.999 ? 'fill-opacity=".45"' : ''}/>${label}${hit}`;
+      const est = d.est ? `stroke="${fill}" stroke-width="1.5" stroke-dasharray="4 3" fill-opacity="${d.share < 0.999 ? '.25' : '.5'}"` : (d.share < 0.999 ? 'fill-opacity=".45"' : '');
+      return `<path d="${path}" fill="${fill}" ${est}/>${label}${hit}`;
     }).join('')}
     <line x1="${padL}" x2="${W}" y1="${y(0)}" y2="${y(0)}" class="base"/>
   </svg>`;
@@ -653,7 +695,7 @@ function renderContracts() {
       const series = cumulative(readingsOf(state, m.id));
       return `<section class="card">
         <h2>${TYPES[m.type].icon} ${esc(m.name)}</h2>
-        ${cs.length ? cs.map((c) => contractCard(m, c, contractReport(m, c, series, t))).join('') : '<p class="muted small">Noch kein Vertrag.</p>'}
+        ${cs.length ? cs.map((c) => contractCard(m, c, contractReport(m, c, series, t, { contracts: cs }))).join('') : '<p class="muted small">Noch kein Vertrag.</p>'}
       </section>`;
     }).join('')}`;
   $('#add-contract').addEventListener('click', () => editContract(null));
@@ -754,7 +796,11 @@ function contractCard(m, c, rep) {
       <div><dt>Arbeitspreis</dt><dd>${priceText}</dd></div>
       <div><dt>Grundpreis</dt><dd>${fmtEuro(c.basePrice)} / Monat</dd></div>
       <div><dt>Abschlag</dt><dd>${fmtEuro(c.advance)} / Monat</dd></div>
-      ${m.type === 'gas' ? `<div><dt>Umrechnung</dt><dd>${fmt(rep.factor, 4)} kWh/m³</dd></div>` : ''}
+      ${m.type === 'gas' ? `<div class="span"><dt>Umrechnung Gas</dt><dd>${rep.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })} kWh je m³
+        <span class="small ${rep.factorInfo.estimated ? 'bad' : 'muted'}">– ${c.factor
+          ? (c.factorOrigin === 'zaehler' ? 'vom Zähler übernommen – bitte mit der Abrechnung prüfen'
+            : c.brennwert && c.zustand ? `Brennwert ${fmt(c.brennwert, 3)} × Zustandszahl ${fmt(c.zustand, 4)} (von der Abrechnung)` : 'von der Abrechnung')
+          : `${esc(rep.factorInfo.note)}. Bitte unter „Bearbeiten“ eintragen.`}</span></dd></div>` : ''}
     </dl>
     <dl class="facts report">
       <div><dt>Verbrauch bisher</dt><dd>${fmt(rep.untilTodayEnergy, energyUnit === 'kWh' ? 0 : 1)} ${energyUnit}
@@ -810,8 +856,8 @@ function editContract(id, followId) {
         </div>
         <p class="small muted">Grundpreis pro Jahr? Einfach „/12“ dahinter schreiben, z. B. <code>150/12</code>.</p>
       </fieldset>
-      <fieldset data-gas><legend>🔥 Gas: Umrechnung in kWh</legend>
-        ${gasFields(c, { optional: true, fallback: meter.factor || DEFAULT_GAS_FACTOR })}
+      <fieldset data-gas><legend>🔥 Abrechnung Gas: Umrechnung in kWh</legend>
+        ${gasFields(c, { optional: true, fallback: gasFactorInfo(meter, contractsOf(state, meter.id).filter((x) => x.id !== c.id), c.start) })}
       </fieldset>
       <fieldset><legend>🔔 Erinnerung vor Vertragsende</legend>
         <label class="check-line"><input type="checkbox" name="remEnabled" ${rem.enabled ? 'checked' : ''}> Erinnern, bevor der Vertrag endet</label>
@@ -883,6 +929,8 @@ function editContract(id, followId) {
         customerNo: fd.get('customerNo').trim(), start: fd.get('start'), end: fd.get('end'),
         price: calc(fd.get('price')) ?? 0, basePrice: calc(fd.get('basePrice')) ?? 0, advance: calc(fd.get('advance')) ?? 0,
         factor: calc(fd.get('factor')), brennwert: calc(fd.get('brennwert')), zustand: calc(fd.get('zustand')),
+        // Herkunftsvermerk bleibt nur, solange der übernommene Wert unverändert ist
+        factorOrigin: existing?.factorOrigin === 'zaehler' && calc(fd.get('factor')) === existing.factor ? 'zaehler' : '',
         notice: fd.get('notice').trim(), note: fd.get('note').trim(),
         reminder: normalizeReminder({ enabled: fd.get('remEnabled') === 'on', days: fd.get('remDays') }),
       };
@@ -890,6 +938,7 @@ function editContract(id, followId) {
       if (meterById(data.meterId).type !== 'gas') Object.assign(data, { factor: null, brennwert: null, zustand: null });
       if (existing) Object.assign(existing, data);
       else state.contracts.push({ id: uid(), ...data });
+      setState(state); // früher am Zähler eingetragene Umrechnung in den Vertrag übernehmen
       save();
       dialog.close();
       route();
@@ -929,7 +978,7 @@ function renderMore() {
         const n = state.readings.filter((r) => r.meterId === m.id).length;
         return `<li><button type="button" class="meter-row" data-edit-meter="${esc(m.id)}">
           <span class="m-ico t-${m.type}" aria-hidden="true">${TYPES[m.type].icon}</span>
-          <span><b>${esc(m.name)}</b><br><span class="small muted">${TYPES[m.type].name} · ${unitOf(m)}${m.number ? ` · Nr. ${esc(m.number)}` : ''}${m.type === 'gas' ? ` · ${fmt(m.factor, 4)} kWh/m³` : ''} · ${n} Stände</span></span>
+          <span><b>${esc(m.name)}</b><br><span class="small muted">${TYPES[m.type].name} · ${unitOf(m)}${m.number ? ` · Nr. ${esc(m.number)}` : ''}${m.type === 'gas' ? (() => { const gi = gasFactorInfo(m, contractsOf(state, m.id), today()); return ` · ${gi.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })} kWh/m³ (${gi.estimated ? 'geschätzt' : 'aus Vertrag'})`; })() : ''} · ${n} Stände</span></span>
           <span class="muted">›</span></button></li>`;
       }).join('')}</ul>
     </section>
@@ -1000,10 +1049,8 @@ function editMeter(id, after = renderMore) {
       </div>
       <label>Nachkommastellen am Zähler <span class="unit">(rote Ziffern / nach dem Komma)</span>
         <input name="decimals" type="number" min="0" max="4" value="${m.decimals}"></label>
-      <fieldset data-gas><legend>🔥 Gas: Umrechnung in kWh</legend>
-        ${gasFields(m)}
-        <p class="small muted">Gilt für alle Zeiträume ohne eigenen Wert im Vertrag.</p>
-      </fieldset>
+      <p class="small muted" data-gas>🔥 Die Umrechnung in kWh (Brennwert × Zustandszahl) gehört zur Abrechnung und wird im
+        <b>Vertrag</b> eingetragen.${id && m.factor && m.factor !== DEFAULT_GAS_FACTOR ? ` Bisher hier eingetragen: ${m.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })} kWh je m³ – wird als Schätzung genutzt und beim Anlegen eines Vertrags dorthin übernommen.` : ''}</p>
       <label>Notiz <input name="note" value="${esc(m.note)}" placeholder="z. B. Keller, links"></label>
       <div class="row end">
         ${id && state.meters.length > 1 ? '<button type="button" class="btn danger ghost" id="del-meter">Löschen</button>' : ''}
@@ -1020,7 +1067,6 @@ function editMeter(id, after = renderMore) {
     };
     syncType();
     el.type.addEventListener('change', syncType);
-    bindGasFields(form);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const type = used ? m.type : el.type.value;
@@ -1029,9 +1075,9 @@ function editMeter(id, after = renderMore) {
         name: el.name.value.trim() || TYPES[type].name,
         number: el.number.value.trim(),
         decimals: Math.min(4, Math.max(0, parseInt(el.decimals.value, 10) || 0)),
-        factor: type === 'gas' ? calc(el.factor.value) || DEFAULT_GAS_FACTOR : null,
-        brennwert: type === 'gas' ? calc(el.brennwert.value) : null,
-        zustand: type === 'gas' ? calc(el.zustand.value) : null,
+        factor: type === 'gas' ? m.factor || DEFAULT_GAS_FACTOR : null,
+        brennwert: type === 'gas' ? m.brennwert ?? null : null,
+        zustand: type === 'gas' ? m.zustand ?? null : null,
         note: el.note.value.trim(),
       };
       if (id) Object.assign(m, data);
