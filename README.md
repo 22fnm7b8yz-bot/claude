@@ -218,8 +218,9 @@ Fünfte Web-App im Ordner `zaehler/`: **Zählerstände für Strom, Gas und Wasse
 - Auswertung je Vertrag: Verbrauch und Kosten bisher, Abschläge bisher, **Prognose** bis Vertragsende
   (Vorjahreszeitraum, sonst Durchschnitt), voraussichtliches **Guthaben oder Nachzahlung**, passender Abschlag,
   Folgevertrag mit einem Tipp anlegen
-- **🔔 Erinnerung vor Vertragsende** je Vertrag: Tage vorher und Uhrzeit einstellbar; auf dem Raspberry Pi schickt das
-  Add-on sie über Home Assistant an die Companion App (einmal, auch bei geschlossener App), mit Test-Knopf
+- **🔔 Erinnerung vor Vertragsende** je Vertrag: Tage vorher einstellbar; auf dem Raspberry Pi prüft das Add-on
+  einmal täglich (Uhrzeit einstellbar, Standard 09:00) und schickt sie über Home Assistant an die Companion App –
+  einmal, auch bei geschlossener App, mit Test-Knopf
 
 **📊 Verbrauch**
 - Tatsächlicher Verbrauch aus den Zählerständen (zwischen zwei Ablesungen gleichmäßig verteilt)

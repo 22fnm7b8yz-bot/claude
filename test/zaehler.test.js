@@ -230,7 +230,7 @@ test('Server: Daten, Fotos und Benachrichtigungen über die API', async () => {
 
 // ---------- Erinnerung vor Vertragsende ----------
 
-import { reminderDate, zonedTime, dueReminders, reminderKey, reminderText, normalizeReminder } from '../zaehler/lib.js';
+import { reminderDate, zonedTime, dueReminders, reminderKey, reminderText, normalizeReminder, nextCheckAt } from '../zaehler/lib.js';
 
 const contractState = (reminder, extra = {}) => normalizeState({
   meters: [{ id: 'strom', type: 'strom', name: 'Strom' }],
@@ -239,9 +239,10 @@ const contractState = (reminder, extra = {}) => normalizeState({
 });
 
 test('Erinnerung: Termin, Zeitzone und Standardwerte', () => {
-  assert.deepEqual(normalizeReminder(undefined), { enabled: true, days: 60, time: '09:00' });
-  assert.deepEqual(normalizeReminder({ enabled: false, days: '30', time: 'x' }), { enabled: false, days: 30, time: '09:00' });
-  const st = contractState({ days: 30, time: '08:15' });
+  assert.deepEqual(normalizeReminder(undefined), { enabled: true, days: 60 });
+  assert.deepEqual(normalizeReminder({ enabled: false, days: '30' }), { enabled: false, days: 30 });
+  const st = contractState({ days: 30 });
+  assert.equal(st.settings.checkTime, '09:00');
   assert.equal(reminderDate(st.contracts[0]), '2026-12-01');
   assert.equal(new Date(zonedTime('2026-12-01', '08:15', 'Europe/Berlin')).toISOString(), '2026-12-01T07:15:00.000Z');
   assert.equal(new Date(zonedTime('2026-07-01', '08:15', 'Europe/Berlin')).toISOString(), '2026-07-01T06:15:00.000Z');
@@ -251,7 +252,7 @@ test('Erinnerung: Termin, Zeitzone und Standardwerte', () => {
 });
 
 test('Erinnerung: fällig erst ab Termin, nur einmal, nicht nach Vertragsende, nicht wenn aus', () => {
-  const st = contractState({ days: 30, time: '09:00' });
+  const st = contractState({ days: 30 });
   const at = (iso) => Date.parse(iso);
   assert.equal(dueReminders(st, at('2026-12-01T07:59:00Z'), new Set()).length, 0); // 08:59 in Berlin
   assert.equal(dueReminders(st, at('2026-12-01T08:00:00Z'), new Set()).length, 1);
@@ -259,8 +260,37 @@ test('Erinnerung: fällig erst ab Termin, nur einmal, nicht nach Vertragsende, n
   assert.equal(dueReminders(st, at('2027-01-01T10:00:00Z'), new Set()).length, 0); // Vertrag vorbei
   assert.equal(dueReminders(contractState({ enabled: false }), at('2026-12-15T10:00:00Z'), new Set()).length, 0);
   // Termin geändert → neuer Schlüssel → erneut fällig
-  const st2 = contractState({ days: 20, time: '09:00' });
+  const st2 = contractState({ days: 20 });
   assert.notEqual(reminderKey(st2.contracts[0]), reminderKey(st.contracts[0]));
+});
+
+test('Tägliche Prüfung: nächster Termin zur Prüfzeit in der Zeitzone', () => {
+  const s = { timeZone: 'Europe/Berlin', checkTime: '09:00' };
+  const iso = (ms) => new Date(ms).toISOString();
+  assert.equal(iso(nextCheckAt(s, Date.parse('2026-12-01T07:00:00Z'))), '2026-12-01T08:00:00.000Z'); // 08:00 → heute 09:00
+  assert.equal(iso(nextCheckAt(s, Date.parse('2026-12-01T08:00:00Z'))), '2026-12-02T08:00:00.000Z'); // genau 09:00 → morgen
+  assert.equal(iso(nextCheckAt(s, Date.parse('2026-12-01T23:30:00Z'))), '2026-12-02T08:00:00.000Z'); // 00:30 Ortszeit
+  assert.equal(iso(nextCheckAt({ ...s, checkTime: '18:30' }, Date.parse('2026-07-01T10:00:00Z'))), '2026-07-01T16:30:00.000Z');
+  const st = contractState({ days: 30 }, { checkTime: '18:00' });
+  assert.equal(dueReminders(st, Date.parse('2026-12-01T10:00:00Z'), new Set()).length, 0); // 11:00, Prüfzeit 18:00
+  assert.equal(dueReminders(st, Date.parse('2026-12-01T17:00:00Z'), new Set()).length, 1);
+});
+
+test('Server plant die Prüfung einmal täglich', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'zaehler-'));
+  const clock = Date.parse('2026-12-01T07:00:00Z');
+  const server = createServer({ dataDir: dir, ha: fakeHa().client, now: () => clock }).listen(0);
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const data = contractState({ days: 30 }, { checkTime: '07:30' });
+    await fetch(`${base}/api/state`, { method: 'PUT', body: JSON.stringify({ rev: 0, data }) });
+    await server.scheduleDaily();
+    assert.equal(new Date(server.nextCheck).toISOString(), '2026-12-02T06:30:00.000Z'); // 07:30 Berlin ist heute schon vorbei
+    assert.equal((await (await fetch(`${base}/api/reminders`)).json()).nextCheck, server.nextCheck);
+  } finally {
+    server.close();
+  }
 });
 
 test('Server verschickt Vertragserinnerung über Home Assistant, einmal', async () => {
@@ -271,7 +301,7 @@ test('Server verschickt Vertragserinnerung über Home Assistant, einmal', async 
   await new Promise((r) => server.once('listening', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
-    const data = contractState({ days: 30, time: '09:00' });
+    const data = contractState({ days: 30 });
     await fetch(`${base}/api/state`, { method: 'PUT', body: JSON.stringify({ rev: 0, data }) });
     await server.checkReminders();
     assert.equal(sent.length, 0); // noch 08:00 in Berlin

@@ -84,8 +84,8 @@ export function uid() {
 
 // ---------- Daten ----------
 
-export const DEFAULT_SETTINGS = { notifyService: '', timeZone: '' };
-export const DEFAULT_REMINDER = { enabled: true, days: 60, time: '09:00' };
+export const DEFAULT_SETTINGS = { notifyService: '', timeZone: '', checkTime: '09:00' };
+export const DEFAULT_REMINDER = { enabled: true, days: 60 };
 
 export function emptyState() {
   return { version: 1, meters: [], readings: [], contracts: [], settings: { ...DEFAULT_SETTINGS } };
@@ -154,6 +154,7 @@ export function normalizeState(raw) {
   const settings = {
     notifyService: /^[a-z0-9_]{1,100}$/.test(st.notifyService || '') ? st.notifyService : '',
     timeZone: str(st.timeZone),
+    checkTime: /^\d{2}:\d{2}$/.test(st.checkTime || '') ? st.checkTime : DEFAULT_SETTINGS.checkTime,
   };
   return { version: 1, meters: meters.length ? meters : defaultMeters(), readings: sortReadings(readings), contracts, settings };
 }
@@ -164,7 +165,6 @@ export function normalizeReminder(r) {
   return {
     enabled: r.enabled !== false,
     days: Math.min(730, Math.max(0, days)),
-    time: /^\d{2}:\d{2}$/.test(r.time || '') ? r.time : DEFAULT_REMINDER.time,
   };
 }
 
@@ -402,14 +402,29 @@ export function zonedTime(date, time, timeZone) {
   return guess - zoneOffset(first, timeZone) * 60000; // zweiter Schritt für den Tag der Zeitumstellung
 }
 
-/** Zeitpunkt der Erinnerung für einen Vertrag (oder null, wenn ausgeschaltet). */
-export function reminderTime(contract, timeZone) {
+/** Zeitpunkt der Erinnerung: am Erinnerungstag zur täglichen Prüfzeit (oder null, wenn ausgeschaltet). */
+export function reminderTime(contract, settings) {
   if (!contract.reminder?.enabled) return null;
-  return zonedTime(reminderDate(contract), contract.reminder.time, timeZone);
+  return zonedTime(reminderDate(contract), settings?.checkTime || DEFAULT_SETTINGS.checkTime, settings?.timeZone || '');
 }
 
 /** Schlüssel einer Erinnerung – ändert sich der Termin, wird neu erinnert. */
-export const reminderKey = (c) => `${c.id}:${reminderDate(c)}:${c.reminder.time}`;
+export const reminderKey = (c) => `${c.id}:${reminderDate(c)}`;
+
+/** Nächste tägliche Prüfung nach `now` (heute oder morgen zur Prüfzeit, in der Zeitzone der Einstellungen). */
+export function nextCheckAt(settings, now) {
+  const tz = settings?.timeZone || '';
+  const time = settings?.checkTime || DEFAULT_SETTINGS.checkTime;
+  // Kalendertag in der Zeitzone bestimmen
+  const local = new Date(now + (tz ? zoneOffset(now, tz) : -new Date(now).getTimezoneOffset()) * 60000);
+  let day = local.toISOString().slice(0, 10);
+  for (let i = 0; i < 3; i++) {
+    const t = zonedTime(day, time, tz);
+    if (t > now) return t;
+    day = addDays(day, 1);
+  }
+  return now + 86400e3;
+}
 
 export function reminderText(state, contract, today) {
   const meter = state.meters.find((m) => m.id === contract.meterId);
@@ -430,7 +445,7 @@ export function reminderText(state, contract, today) {
 export function dueReminders(state, now, sent) {
   const tz = state.settings?.timeZone || '';
   return state.contracts.filter((c) => {
-    const at = reminderTime(c, tz);
+    const at = reminderTime(c, state.settings);
     if (at == null || at > now || sent.has(reminderKey(c))) return false;
     return now < zonedTime(addDays(c.end, 1), '00:00', tz);
   });

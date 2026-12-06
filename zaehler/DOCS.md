@@ -16,12 +16,14 @@ dort öffnet „📷 Foto vom Zähler“ direkt die Kamera.
 
 ## Erinnerung vor Vertragsende
 
-Tab **Verträge → 🔔 Erinnerung vor Vertragsende**: Gerät wählen (z. B. dein Handy mit der Companion App).
-Je Vertrag unter **Bearbeiten → Erinnerung**: ein/aus, **wie viele Tage vor dem Vertragsende** (Schnellwahl 14/30/60/90,
-Standard 60) und **Uhrzeit** (Standard 09:00). Die Vertragskarte zeigt den Termin und „✅ gesendet“, sobald die
-Erinnerung raus ist. Das Add-on prüft jede Minute und schickt die Erinnerung einmal – auch wenn die App geschlossen
-ist. Liegt der Termin beim Speichern schon zurück (der Vertrag läuft aber noch), kommt sie sofort.
-Mit **🧪 Erinnerung jetzt testen** im Vertrag lässt sich die Nachricht vorab ausprobieren.
+Tab **Verträge → 🔔 Erinnerung vor Vertragsende**: Gerät wählen (z. B. dein Handy mit der Companion App) und die
+Uhrzeit der **täglichen Prüfung** (Standard 09:00). Je Vertrag unter **Bearbeiten → Erinnerung**: ein/aus und
+**wie viele Tage vor dem Vertragsende** (Schnellwahl 14/30/60/90, Standard 60).
+
+Das Add-on prüft **einmal am Tag** zur eingestellten Uhrzeit und schickt jede Erinnerung einmal – auch wenn die App
+geschlossen ist. Zusätzlich wird beim Start des Add-ons geprüft (falls der Pi zur Prüfzeit aus war) und direkt nach
+dem Speichern (ein neuer Vertrag, dessen Erinnerungstag schon vorbei ist, meldet sich dann sofort). Die Vertragskarte
+zeigt den Termin und „✅ gesendet“. Mit **🧪 Erinnerung jetzt testen** im Vertrag lässt sich die Nachricht vorab ausprobieren.
 
 ## Benachrichtigungen testen
 

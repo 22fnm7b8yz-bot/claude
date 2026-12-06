@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { haClient, createNotifier } from './notify.js';
-import { normalizeState, dueReminders, reminderKey, reminderText, reminderTime, toDateStr } from './lib.js';
+import { normalizeState, dueReminders, reminderKey, reminderText, reminderTime, toDateStr, nextCheckAt } from './lib.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const TYPES = {
@@ -64,8 +64,8 @@ export function createServer({
     try { return JSON.parse(await readFile(stateFile, 'utf8')); } catch { return { rev: 0, data: null }; }
   }
 
-  // Erinnerungen vor Vertragsende: regelmäßig prüfen, gesendete merken (auch über Neustarts)
-  const retryAfter = new Map();
+  // Erinnerungen vor Vertragsende: einmal täglich zur eingestellten Uhrzeit prüfen (dazu beim Start, falls der
+  // Pi zur Prüfzeit aus war, und direkt nach dem Speichern). Gesendete werden gemerkt, auch über Neustarts.
   const sentFile = path.join(dataDir, 'reminders-sent.json');
   let checking = Promise.resolve();
   function checkReminders() {
@@ -75,7 +75,7 @@ export function createServer({
       const state = normalizeState(data);
       let sent;
       try { sent = new Set(JSON.parse(await readFile(sentFile, 'utf8'))); } catch { sent = new Set(); }
-      const due = dueReminders(state, now(), sent).filter((c) => !(retryAfter.get(reminderKey(c)) > now()));
+      const due = dueReminders(state, now(), sent);
       const service = state.settings.notifyService;
       if (!due.length || !service) return [];
       const results = [];
@@ -84,10 +84,9 @@ export function createServer({
         let status = 'sent';
         let error = null;
         try { await ha.send(service, { title, message, data: { tag: `vertrag-${c.id}` } }); } catch (e) { status = 'failed'; error = e.message; }
-        // Fehlgeschlagene nicht als gesendet merken → beim nächsten Durchlauf erneut versuchen (höchstens stündlich)
+        // Fehlgeschlagene nicht als gesendet merken → bei der nächsten Prüfung erneut versuchen
         if (status === 'sent') sent.add(reminderKey(c));
-        else retryAfter.set(reminderKey(c), now() + 3600e3);
-        await notifier.record({ service, title, message, status, error, sentAt: now(), kind: 'vertrag', planned: reminderTime(c, state.settings.timeZone) });
+        await notifier.record({ service, title, message, status, error, sentAt: now(), kind: 'vertrag', planned: reminderTime(c, state.settings) });
         results.push({ id: c.id, status, error });
       }
       await writeAtomic(sentFile, JSON.stringify([...sent]));
@@ -112,7 +111,8 @@ export function createServer({
           if (!body.data || typeof body.data !== 'object') return send(res, 400, { error: 'Daten fehlen' });
           const next = { rev: current.rev + 1, saved: new Date(now()).toISOString(), data: body.data };
           await writeAtomic(stateFile, JSON.stringify(next));
-          checkReminders(); // geänderte Erinnerungen gleich berücksichtigen
+          checkReminders(); // neuer Vertrag mit schon fälligem Termin → gleich erinnern
+          scheduleDaily(); // Prüfzeit könnte geändert sein
           return send(res, 200, { rev: next.rev });
         }
         return send(res, 405, { error: 'Methode nicht erlaubt' });
@@ -145,7 +145,7 @@ export function createServer({
       if (p === '/api/reminders' && req.method === 'GET') {
         let sent = [];
         try { sent = JSON.parse(await readFile(sentFile, 'utf8')); } catch { /* noch nichts gesendet */ }
-        return send(res, 200, { sent });
+        return send(res, 200, { sent, nextCheck: server.nextCheck || null });
       }
       // Vertragserinnerung sofort als Test schicken (an das eingestellte oder mitgegebene Gerät)
       if (p === '/api/reminders/test' && req.method === 'POST') {
@@ -186,14 +186,27 @@ export function createServer({
   });
   server.notifier = notifier;
   server.checkReminders = checkReminders;
-  let reminderTimer = null;
+
+  // Tägliche Prüfung planen: Timer bis zur nächsten Prüfzeit, danach neu planen
+  let dailyTimer = null;
+  let closed = false;
+  async function scheduleDaily() {
+    clearTimeout(dailyTimer);
+    if (closed) return;
+    const { data } = await loadState();
+    const settings = normalizeState(data).settings;
+    const at = nextCheckAt(settings, now());
+    server.nextCheck = at;
+    dailyTimer = setTimeout(async () => { await checkReminders(); scheduleDaily(); }, Math.max(1000, at - now()));
+    dailyTimer.unref?.();
+  }
+  server.scheduleDaily = scheduleDaily;
   server.on('listening', () => {
     notifier.start();
-    reminderTimer = setInterval(checkReminders, 60e3);
-    reminderTimer.unref?.();
-    checkReminders();
+    checkReminders(); // nachholen, falls der Pi zur Prüfzeit aus war
+    scheduleDaily();
   });
-  server.on('close', () => { notifier.stop(); clearInterval(reminderTimer); });
+  server.on('close', () => { closed = true; notifier.stop(); clearTimeout(dailyTimer); });
   return server;
 }
 
