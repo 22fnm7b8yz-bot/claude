@@ -210,9 +210,11 @@ Fünfte Web-App im Ordner `zaehler/`: **Zählerstände für Strom, Gas und Wasse
 - Foto wird mit dem Stand gespeichert und lässt sich später ansehen, Stände bearbeiten oder löschen
 
 **Einheiten:** Strom in **kWh**, Wasser in **m³**, Gas in **m³** mit Umrechnung in kWh:
-**kWh = m³ × Brennwert × Zustandszahl** (beide Werte von der Gasrechnung bzw. vom Netzbetreiber). Eingabe am Zähler
-(gilt allgemein) und optional je Vertrag (z. B. pro Abrechnungsjahr). Beim Erfassen und in der Auswertung steht, mit
-welchem Faktor gerechnet wird; ohne Eingabe 10,5 kWh/m³ (deutlich als Standardwert markiert).
+**kWh = m³ × Brennwert × Zustandszahl**. Die Werte gehören zur Abrechnung und stehen deshalb im **Vertrag**. Jeder
+Zeitraum wird mit dem Faktor des Vertrags gerechnet, der dann gilt (über Vertragsgrenzen hinweg anteilig). Ohne
+passenden Vertrag wird **geschätzt** (Wert des zeitlich nächsten Vertrags, sonst 10,5). Der Faktor steht überall mit
+einer Notiz, woher er kommt (Erfassen, Stände, Verbrauch inkl. Tabelle und Tooltip, Vertragskarte); geschätzte Werte
+sind markiert (gelber Hinweis, gestrichelte Balken).
 
 **📄 Verträge**
 - Anbieter, Tarif, Kundennummer, Laufzeit **von – bis** (oder Anzahl Monate), Kündigungsfrist

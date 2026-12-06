@@ -150,6 +150,7 @@ export function normalizeState(raw) {
       factor: num(c.factor), // nur Gas, leer = Wert des Zählers
       brennwert: num(c.brennwert),
       zustand: num(c.zustand),
+      factorOrigin: c.factorOrigin === 'zaehler' ? 'zaehler' : '', // 'zaehler' = aus dem alten Zählerfeld übernommen
       notice: str(c.notice), // Kündigungsfrist als Text
       reminder: normalizeReminder(c.reminder),
       note: str(c.note),
@@ -160,7 +161,26 @@ export function normalizeState(raw) {
     timeZone: str(st.timeZone),
     checkTime: /^\d{2}:\d{2}$/.test(st.checkTime || '') ? st.checkTime : DEFAULT_SETTINGS.checkTime,
   };
+  migrateGasFactors(meters, contracts);
   return { version: 1, meters: meters.length ? meters : defaultMeters(), readings: sortReadings(readings), contracts, settings };
+}
+
+/**
+ * Brennwert/Zustandszahl/Faktor gehören zur Abrechnung, also in den Vertrag. Früher am Gaszähler eingetragene Werte
+ * werden in dessen Verträge ohne eigenen Wert übertragen und am Zähler gelöscht. Ohne Vertrag bleiben sie am Zähler
+ * und dienen als Schätzung, bis ein Vertrag angelegt wird.
+ */
+function migrateGasFactors(meters, contracts) {
+  for (const m of meters) {
+    if (m.type !== 'gas') continue;
+    const legacy = (m.factor && m.factor !== DEFAULT_GAS_FACTOR) || m.brennwert || m.zustand;
+    const own = contracts.filter((c) => c.meterId === m.id);
+    if (!legacy || !own.length) continue;
+    for (const c of own) {
+      if (!c.factor) Object.assign(c, { factor: m.factor, brennwert: c.brennwert ?? m.brennwert, zustand: c.zustand ?? m.zustand, factorOrigin: 'zaehler' });
+    }
+    Object.assign(m, { factor: DEFAULT_GAS_FACTOR, brennwert: null, zustand: null });
+  }
 }
 
 export function normalizeReminder(r) {
@@ -255,12 +275,62 @@ export function gasFactor(meter, contract) {
   if (meter.type !== 'gas') return 1;
   return (contract && contract.factor) || meter.factor || DEFAULT_GAS_FACTOR;
 }
-/** Woher der Gas-Faktor an einem Tag kommt: Vertrag, Zähler oder Standardwert. */
-export function gasFactorSource(meter, contracts, date) {
+const fmtFactor = (f) => f.toLocaleString('de-DE', { maximumFractionDigits: 4 });
+const contractName = (c) => `„${c.provider || 'Vertrag'}“ (${formatDate(c.start)}–${formatDate(c.end)})`;
+
+/**
+ * Gas-Faktor (kWh je m³) für einen Tag – mit Herkunft und Notiz:
+ * 1. aus dem Vertrag, der an dem Tag gilt (Werte von der Abrechnung),
+ * 2. sonst geschätzt: Wert des zeitlich nächsten Vertrags mit Faktor,
+ * 3. sonst geschätzt: früher am Zähler eingetragener Wert, zuletzt der Durchschnittswert.
+ */
+export function gasFactorInfo(meter, contracts, date) {
   const c = contractAt(contracts, date);
-  if (c && c.factor) return { factor: c.factor, source: 'vertrag', contract: c };
-  if (meter.factor && meter.factor !== DEFAULT_GAS_FACTOR) return { factor: meter.factor, source: 'zaehler' };
-  return { factor: meter.factor || DEFAULT_GAS_FACTOR, source: 'standard' };
+  if (c && c.factor) {
+    const detail = c.brennwert && c.zustand ? `Brennwert ${fmtFactor(c.brennwert)} × Zustandszahl ${fmtFactor(c.zustand)}, ` : '';
+    const origin = c.factorOrigin === 'zaehler' ? ' – vom Zähler übernommen, bitte mit der Abrechnung prüfen' : '';
+    return { factor: c.factor, estimated: false, source: 'vertrag', contract: c, note: `${detail}aus Vertrag ${contractName(c)}${origin}`, short: 'Vertrag' };
+  }
+  const why = c ? `Vertrag ${contractName(c)} ohne Umrechnungswert` : 'kein Vertrag für diesen Zeitraum';
+  const d = dayNum(date);
+  const nearest = contracts.filter((x) => x.factor)
+    .map((x) => ({ x, dist: d < dayNum(x.start) ? dayNum(x.start) - d : Math.max(0, d - dayNum(x.end)) }))
+    .sort((a, b) => a.dist - b.dist)[0]?.x;
+  if (nearest) {
+    return { factor: nearest.factor, estimated: true, source: 'schaetzung-vertrag', contract: c, from: nearest,
+      note: `geschätzt (${why}) – Wert aus Vertrag ${contractName(nearest)}`, short: 'geschätzt' };
+  }
+  if (meter.factor && meter.factor !== DEFAULT_GAS_FACTOR) {
+    return { factor: meter.factor, estimated: true, source: 'schaetzung-zaehler', contract: c,
+      note: `geschätzt (${why}) – früher am Zähler eingetragener Wert`, short: 'geschätzt' };
+  }
+  return { factor: DEFAULT_GAS_FACTOR, estimated: true, source: 'standard', contract: c,
+    note: `geschätzt (${why}) – Durchschnittswert ${fmtFactor(DEFAULT_GAS_FACTOR)}`, short: 'geschätzt' };
+}
+
+/**
+ * Gas-Verbrauch zwischen zwei Tagen in kWh – jeder Abschnitt mit dem Faktor des Vertrags, der dann gilt.
+ * Liefert auch die verwendeten Faktoren und ob (teilweise) geschätzt wurde.
+ */
+export function energyBetween(meter, contracts, series, from, to) {
+  if (!from || !to || to <= from) return { m3: 0, energy: 0, parts: [], estimated: false };
+  const cuts = new Set([from, to]);
+  for (const c of contracts) {
+    for (const d of [c.start, addDays(c.end, 1)]) if (d > from && d < to) cuts.add(d);
+  }
+  const days = [...cuts].sort();
+  const parts = [];
+  let m3 = 0;
+  let energy = 0;
+  for (let i = 1; i < days.length; i++) {
+    const amount = consumption(series, days[i - 1], days[i]);
+    if (amount == null) continue;
+    const info = meter.type === 'gas' ? gasFactorInfo(meter, contracts, days[i - 1]) : { factor: 1, estimated: false, note: '' };
+    m3 += amount;
+    energy += amount * info.factor;
+    parts.push({ from: days[i - 1], to: days[i], m3: amount, factor: info.factor, info });
+  }
+  return { m3, energy, parts, estimated: parts.some((p) => p.info.estimated) };
 }
 
 /** Verbrauch in der Abrechnungseinheit: kWh für Strom und Gas, m³ für Wasser. */
@@ -302,6 +372,7 @@ export function periodSeries(series, { unit = 'month', from, to } = {}) {
       key: unit === 'year' ? String(y) : `${y}-${pad(m)}`,
       label: unit === 'year' ? String(y) : `${MONTHS[m - 1]} ${String(y).slice(2)}`,
       start, end, amount, share: covered / total,
+      from: covered > 0 ? fromDayNum(s) : null, to: covered > 0 ? fromDayNum(e) : null,
     });
     y = nextY;
     m = nextM;
@@ -316,14 +387,17 @@ export function periodSeries(series, { unit = 'month', from, to } = {}) {
  * Kosten = Arbeitspreis × Verbrauch + Grundpreis anteilig. Abschläge werden anteilig je Tag gezählt.
  * Prognose für den Rest der Laufzeit: Verbrauch im gleichen Zeitraum des Vorjahres, sonst Durchschnitt.
  */
-export function contractReport(meter, contract, series, today) {
+export function contractReport(meter, contract, series, today, { contracts = [contract] } = {}) {
   const type = TYPES[meter.type];
   const start = contract.start;
   const endExcl = addDays(contract.end, 1); // Vertragsende inklusive
   const totalDays = daysBetween(start, endExcl);
   const months = monthsBetween(start, contract.end);
   const priceEuro = meter.type === 'wasser' ? contract.price : contract.price / 100; // € je Abrechnungseinheit
-  const factor = gasFactor(meter, contract);
+  const factorInfo = meter.type === 'gas'
+    ? (contract.factor ? gasFactorInfo(meter, [contract], contract.start) : gasFactorInfo(meter, contracts.filter((x) => x.id !== contract.id).concat({ ...contract, factor: null }), contract.start))
+    : null;
+  const factor = factorInfo ? factorInfo.factor : 1;
   const conv = (a) => (a == null ? null : meter.type === 'gas' ? a * factor : a);
 
   const lastDay = series.length ? series[series.length - 1].date : null;
@@ -370,7 +444,7 @@ export function contractReport(meter, contract, series, today) {
   const balance = projectedCost == null ? null : advanceTotal - projectedCost; // > 0 Guthaben, < 0 Nachzahlung
 
   return {
-    type, months, totalDays, elapsedDays, factor, priceEuro,
+    type, months, totalDays, elapsedDays, factor, factorInfo, priceEuro,
     progress: totalDays > 0 ? elapsedDays / totalDays : 0,
     measured, measuredFrom, measuredTo, measuredDays,
     measuredEnergy: conv(measured),
