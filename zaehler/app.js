@@ -278,6 +278,12 @@ function dateField(name, iso, { max = '' } = {}) {
   </span>`;
 }
 
+/** Datumsfeld von außen setzen (Anzeige + Wert), z. B. Vertragsende aus der Laufzeit. Löst „input“/„change“ aus. */
+function setDateField(hidden, iso) {
+  if (hidden.setDate) hidden.setDate(iso); else hidden.value = iso;
+  hidden.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 function bindDateFields(root) {
   $$('[data-datefield]', root).forEach((box) => {
     const text = $('.date-text', box);
@@ -288,6 +294,7 @@ function bindDateFields(root) {
     let cal = null;
     let month = (hidden.value || today()).slice(0, 7); // angezeigter Monat JJJJ-MM
 
+    hidden.setDate = (iso) => { text.value = formatDate(iso); hidden.value = iso; validate(); };
     const setValue = (iso, { fromText = false } = {}) => {
       hidden.value = iso;
       if (!fromText) text.value = formatDate(iso);
@@ -311,10 +318,17 @@ function bindDateFields(root) {
     // Tippen/Einfügen: sofort übernehmen, wenn lesbar (Anzeige erst beim Verlassen vereinheitlichen)
     text.addEventListener('input', (e) => {
       const iso = validate();
-      if (iso) { hidden.value = iso; month = iso.slice(0, 7); if (cal) drawCal(); }
+      if (iso && iso !== hidden.value) {
+        hidden.value = iso; month = iso.slice(0, 7);
+        if (cal) drawCal();
+        hidden.dispatchEvent(new Event('input', { bubbles: true }));
+      }
       if (e.inputType === 'insertFromPaste' && iso) text.value = formatDate(iso);
     });
+    let atFocus = hidden.value;
+    text.addEventListener('focus', () => { atFocus = hidden.value; });
     text.addEventListener('blur', () => {
+      if (hidden.value !== atFocus) { atFocus = hidden.value; hidden.dispatchEvent(new Event('change', { bubbles: true })); }
       text.dataset.touched = '1';
       const iso = validate();
       if (iso) text.value = formatDate(iso);
@@ -1091,8 +1105,8 @@ function editContract(id, followId) {
       <label>Kunden-/Vertragsnummer <input name="customerNo" value="${esc(c.customerNo)}" placeholder="optional"></label>
       <fieldset><legend>Laufzeit</legend>
         <div class="grid3">
-          <label>von <input type="date" name="start" required value="${esc(c.start)}"></label>
-          <label>bis <input type="date" name="end" required value="${esc(c.end)}"></label>
+          <label>von ${dateField('start', c.start)}</label>
+          <label>bis ${dateField('end', c.end)}</label>
           <label>Monate <input name="months" inputmode="numeric" value="${monthsBetween(c.start, c.end)}"></label>
         </div>
         <label>Kündigungsfrist <span class="unit">zum Vertragsende</span>
@@ -1127,6 +1141,7 @@ function editContract(id, followId) {
       </div>
     </form>`, (root) => {
     const form = $('#contract-form', root);
+    bindDateFields(form);
     const el = form.elements;
     const syncType = () => {
       const m = meterById(el.meterId.value);
@@ -1155,13 +1170,13 @@ function editContract(id, followId) {
     });
     el.months.addEventListener('input', () => {
       const n = parseInt(el.months.value, 10);
-      if (n > 0 && el.start.value) el.end.value = addDays(addMonths(el.start.value, n), -1);
+      if (n > 0 && el.start.value) setDateField(el.end, addDays(addMonths(el.start.value, n), -1));
     });
     const syncMonths = () => { if (el.start.value && el.end.value && el.end.value >= el.start.value) el.months.value = monthsBetween(el.start.value, el.end.value); };
     el.end.addEventListener('change', syncMonths);
     el.start.addEventListener('change', () => {
       const n = parseInt(el.months.value, 10);
-      if (n > 0 && el.start.value) el.end.value = addDays(addMonths(el.start.value, n), -1);
+      if (n > 0 && el.start.value) setDateField(el.end, addDays(addMonths(el.start.value, n), -1));
     });
     form.addEventListener('submit', (e) => {
       e.preventDefault();
