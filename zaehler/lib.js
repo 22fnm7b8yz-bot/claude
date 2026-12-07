@@ -85,7 +85,7 @@ export function uid() {
 // ---------- Daten ----------
 
 export const DEFAULT_SETTINGS = { notifyService: '', timeZone: '', checkTime: '09:00' };
-export const DEFAULT_REMINDER = { enabled: true, days: 60 };
+export const DEFAULT_REMINDER = { enabled: true, days: 30 };
 
 export function emptyState() {
   return { version: 1, meters: [], readings: [], contracts: [], settings: { ...DEFAULT_SETTINGS } };
@@ -151,7 +151,8 @@ export function normalizeState(raw) {
       brennwert: num(c.brennwert),
       zustand: num(c.zustand),
       factorOrigin: c.factorOrigin === 'zaehler' ? 'zaehler' : '', // 'zaehler' = aus dem alten Zählerfeld übernommen
-      notice: str(c.notice), // Kündigungsfrist als Text
+      notice: str(c.notice), // alte Kündigungsfrist als Freitext (nur noch, wenn nicht als Zahl lesbar)
+      noticePeriod: normalizeNotice(c.noticePeriod) || parseNotice(c.notice), // Kündigungsfrist { n, unit } zum Vertragsende
       reminder: normalizeReminder(c.reminder),
       note: str(c.note),
     }));
@@ -181,6 +182,44 @@ function migrateGasFactors(meters, contracts) {
     }
     Object.assign(m, { factor: DEFAULT_GAS_FACTOR, brennwert: null, zustand: null });
   }
+}
+
+export const NOTICE_UNITS = { tage: ['Tag', 'Tage'], wochen: ['Woche', 'Wochen'], monate: ['Monat', 'Monate'] };
+
+export function normalizeNotice(p) {
+  if (!p || typeof p !== 'object' || !NOTICE_UNITS[p.unit]) return null;
+  const n = Math.round(num(p.n, 0));
+  const max = { tage: 730, wochen: 104, monate: 24 }[p.unit];
+  return n > 0 ? { n: Math.min(n, max), unit: p.unit } : null;
+}
+
+/** Kündigungsfrist aus Freitext lesen: „3 Monate zum Laufzeitende“, „6 Wochen“, „1 Jahr“. */
+export function parseNotice(text) {
+  const m = /(\d+)\s*(tag|woche|monat|jahr)/i.exec(String(text || ''));
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = m[2].toLowerCase();
+  if (unit === 'jahr') return normalizeNotice({ n: n * 12, unit: 'monate' });
+  return normalizeNotice({ n, unit: { tag: 'tage', woche: 'wochen', monat: 'monate' }[unit] });
+}
+
+export const noticeLabel = (p) => (p ? `${p.n} ${NOTICE_UNITS[p.unit][p.n === 1 ? 0 : 1]}` : '');
+
+/** Letzter Tag, an dem die Kündigung beim Anbieter sein muss (oder null ohne Frist). */
+export function noticeDeadline(contract) {
+  const p = contract.noticePeriod;
+  if (!p) return null;
+  if (p.unit === 'monate') return addDays(addMonths(addDays(contract.end, 1), -p.n), -1);
+  return addDays(contract.end, -(p.unit === 'wochen' ? 7 * p.n : p.n));
+}
+
+/** Für die Anzeige: Kündigungsfrist oder alter Freitext. */
+export const noticeText = (c) => (c.noticePeriod ? `${noticeLabel(c.noticePeriod)} zum Vertragsende` : c.notice);
+
+/** Vertrag eines Zählers, um den es bei Erinnerungen gerade geht: der laufende, sonst der nächste, sonst der letzte. */
+export function relevantContract(state, meterId, today) {
+  const cs = contractsOf(state, meterId).reverse(); // älteste zuerst
+  return cs.find((c) => c.start <= today && today <= c.end) || cs.find((c) => c.start > today) || cs[cs.length - 1] || null;
 }
 
 export function normalizeReminder(r) {
@@ -460,9 +499,12 @@ export function contractReport(meter, contract, series, today, { contracts = [co
 
 // ---------- Erinnerung vor Vertragsende ----------
 
-/** Tag der Erinnerung: so viele Tage vor dem letzten Vertragstag. */
+/** Stichtag der Erinnerung: Kündigungstermin, ohne Kündigungsfrist der letzte Vertragstag. */
+export const reminderBase = (contract) => noticeDeadline(contract) || contract.end;
+
+/** Tag der Erinnerung: so viele Tage vor dem Kündigungstermin (bzw. Vertragsende). */
 export function reminderDate(contract) {
-  return addDays(contract.end, -contract.reminder.days);
+  return addDays(reminderBase(contract), -contract.reminder.days);
 }
 
 /** Abstand der Zeitzone zu UTC in Minuten zu einem Zeitpunkt (z. B. +60 für Europe/Berlin im Winter). */
@@ -517,6 +559,15 @@ export function reminderText(state, contract, today) {
   const type = meter ? TYPES[meter.type] : null;
   const left = daysBetween(today, contract.end) + 1;
   const what = `${type ? `${type.icon} ${meter.name}` : 'Vertrag'}${contract.provider ? ` (${contract.provider})` : ''}`;
+  const deadline = noticeDeadline(contract);
+  if (deadline) {
+    const dl = daysBetween(today, deadline) + 1;
+    return {
+      title: `${what}: Kündigungsfrist läuft ab`,
+      message: `Kündigen bis spätestens ${formatDate(deadline)}${dl > 0 ? ` – noch ${dl} ${dl === 1 ? 'Tag' : 'Tage'}` : ''}`
+        + ` (Frist ${noticeLabel(contract.noticePeriod)} zum Vertragsende am ${formatDate(contract.end)}). Jetzt Angebote vergleichen oder kündigen.`,
+    };
+  }
   return {
     title: `${what}: Vertrag endet bald`,
     message: `Der Vertrag endet am ${formatDate(contract.end)}${left > 0 ? ` – in ${left} ${left === 1 ? 'Tag' : 'Tagen'}` : ''}.`
@@ -525,7 +576,8 @@ export function reminderText(state, contract, today) {
 }
 
 /**
- * Fällige Erinnerungen: Zeitpunkt erreicht, Vertrag noch nicht vorbei, noch nicht gesendet.
+ * Fällige Erinnerungen: Zeitpunkt erreicht, noch nicht gesendet und noch sinnvoll – mit Kündigungsfrist bis
+ * zum Kündigungstermin, sonst bis zum Vertragsende.
  * `sent` ist eine Menge bereits gesendeter Schlüssel.
  */
 export function dueReminders(state, now, sent) {
@@ -533,7 +585,7 @@ export function dueReminders(state, now, sent) {
   return state.contracts.filter((c) => {
     const at = reminderTime(c, state.settings);
     if (at == null || at > now || sent.has(reminderKey(c))) return false;
-    return now < zonedTime(addDays(c.end, 1), '00:00', tz);
+    return now < zonedTime(addDays(reminderBase(c), 1), '00:00', tz);
   });
 }
 

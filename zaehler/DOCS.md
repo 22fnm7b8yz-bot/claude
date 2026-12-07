@@ -14,11 +14,16 @@ dort öffnet „📷 Foto vom Zähler“ direkt die Kamera.
 - Wer die App vorher im Browser benutzt hat, wird beim ersten Öffnen gefragt, ob die Daten übernommen werden sollen.
 - Die Texterkennung (ca. 4 MB) lädt das Handy beim ersten Mal aus dem Internet.
 
-## Erinnerung vor Vertragsende
+## Erinnerung vor der Kündigungsfrist
 
-Tab **Verträge → Knopf „🔔 Erinnerung“** (neben „+ Vertrag“): Gerät wählen (z. B. dein Handy mit der Companion App) und die
-Uhrzeit der **täglichen Prüfung** (Standard 09:00). Je Vertrag unter **Bearbeiten → Erinnerung**: ein/aus und
-**wie viele Tage vor dem Vertragsende** (Schnellwahl 14/30/60/90, Standard 60).
+Im Vertrag unter **Bearbeiten → Laufzeit** die **Kündigungsfrist** eintragen (z. B. 3 Monate zum Vertragsende). Daraus
+ergibt sich der Kündigungstermin (Vertragsende 31.12. → kündigen bis 30.09.). Direkt darunter: Erinnerung ein/aus und
+**wie viele Tage vor Ablauf der Kündigungsfrist** (Schnellwahl 7/14/30/60, Standard 30). Ohne Kündigungsfrist wird
+vor dem Vertragsende erinnert. Nach Ablauf der Kündigungsfrist wird keine Erinnerung mehr verschickt.
+
+Tab **Verträge → Knopf „🔔 Erinnerung“**: zeigt die Erinnerung des Vertrags zum gerade gewählten Zähler (Strom, Gas,
+Wasser …) zum direkten Ändern, außerdem für alle Verträge das Gerät (z. B. dein Handy mit der Companion App) und die
+Uhrzeit der **täglichen Prüfung** (Standard 09:00).
 
 Das Add-on prüft **einmal am Tag** zur eingestellten Uhrzeit und schickt jede Erinnerung einmal – auch wenn die App
 geschlossen ist. Zusätzlich wird beim Start des Add-ons geprüft (falls der Pi zur Prüfzeit aus war) und direkt nach

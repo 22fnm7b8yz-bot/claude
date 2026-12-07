@@ -359,3 +359,18 @@ dialog::backdrop { background: rgba(8, 10, 15, .45); -webkit-backdrop-filter: bl
   max-width: 90vw; box-shadow: var(--shadow-lg);
 }
 @media (prefers-reduced-motion: reduce) { *, dialog[open] { transition: none !important; animation: none !important; } }
+
+/* Kündigungsfrist + Erinnerung (Vertragsdialog, Erinnerungs-Einstellungen) */
+.notice-row { display: grid; grid-template-columns: 1fr 1.4fr; gap: .5rem; }
+.notice-row > * { min-width: 0; }
+.rem-box { background: var(--surface); border-radius: 14px; padding: .75rem .8rem .2rem; margin: 0 0 .75rem; }
+.rem-head { font-weight: 700; font-size: .9rem; margin-bottom: .4rem; }
+.rem-controls .check-line { margin-bottom: .5rem; }
+.rem-days { display: flex; align-items: center; gap: .6rem; font-weight: 500; }
+.rem-days input { width: 5.5rem; flex: none; margin: 0; text-align: center; font-weight: 700; }
+.rem-preview { margin: 0 0 .6rem; }
+.rem-box input, .rem-box select { background-color: var(--surface-2); }
+#rem-meter .chips { padding-bottom: .7rem; }
+#rem-meter fieldset .rem-controls input { background-color: var(--surface); }
+.rem-controls .small-chips { flex-wrap: nowrap; }
+.rem-controls .small-chips .chip { min-width: 3rem; justify-content: center; }
