@@ -410,3 +410,23 @@ test('Gas: übernommener Zählerwert ist im Vertrag als „vom Zähler übernomm
   // zweites Normalisieren ändert nichts mehr
   assert.deepEqual(normalizeState(st).contracts, st.contracts);
 });
+
+import { parseDateInput } from '../zaehler/lib.js';
+
+test('Datum eintippen oder einfügen', () => {
+  const t = '2026-12-07';
+  assert.equal(parseDateInput('06.12.2026', t), '2026-12-06');
+  assert.equal(parseDateInput(' 6.12.26 ', t), '2026-12-06');
+  assert.equal(parseDateInput('06/12/2026', t), '2026-12-06');
+  assert.equal(parseDateInput('06-12-2026', t), '2026-12-06');
+  assert.equal(parseDateInput('2026-12-06', t), '2026-12-06');
+  assert.equal(parseDateInput('2026-12-06T10:00:00Z', t), '2026-12-06');
+  assert.equal(parseDateInput('06122026', t), '2026-12-06');
+  assert.equal(parseDateInput('6.12.', t), '2026-12-06');
+  assert.equal(parseDateInput('6.12', t), '2026-12-06');
+  assert.equal(parseDateInput('Heute', t), t);
+  assert.equal(parseDateInput('gestern', t), '2026-12-06');
+  assert.equal(parseDateInput('31.02.2026', t), null);
+  assert.equal(parseDateInput('abc', t), null);
+  assert.equal(parseDateInput('', t), null);
+});

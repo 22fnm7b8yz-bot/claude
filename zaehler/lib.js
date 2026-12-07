@@ -75,6 +75,28 @@ export function formatDate(s, opts = {}) {
   const [y, m, d] = s.split('-');
   return opts.short ? `${d}.${m}.${y.slice(2)}` : `${d}.${m}.${y}`;
 }
+/**
+ * Eingetipptes oder eingefügtes Datum lesen → 'JJJJ-MM-TT' oder null.
+ * Versteht 06.12.2026, 6.12.26, 06/12/2026, 06-12-2026, 2026-12-06, 06122026, 6.12. (laufendes Jahr), heute, gestern.
+ */
+export function parseDateInput(text, today) {
+  const t = String(text ?? '').trim().toLowerCase().replace(/\s+/g, '');
+  if (!t) return null;
+  if (t === 'heute') return today;
+  if (t === 'gestern') return addDays(today, -1);
+  if (t === 'vorgestern') return addDays(today, -2);
+  let y, m, d;
+  let r;
+  if ((r = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:t.*)?$/.exec(t))) [, y, m, d] = r;
+  else if ((r = /^(\d{1,2})[./-](\d{1,2})[./-]?(\d{2}|\d{4})?$/.exec(t))) [, d, m, y] = r;
+  else if ((r = /^(\d{2})(\d{2})(\d{4}|\d{2})$/.exec(t))) [, d, m, y] = r;
+  else return null;
+  y = y == null ? Number(today.slice(0, 4)) : Number(y);
+  if (y < 100) y += 2000;
+  const s = `${y}-${pad(Number(m))}-${pad(Number(d))}`;
+  const dt = new Date(Date.UTC(y, Number(m) - 1, Number(d)));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === Number(m) - 1 && dt.getUTCDate() === Number(d) ? s : null;
+}
 export const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
 export const MONTHS_LONG = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 

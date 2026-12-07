@@ -2,7 +2,7 @@ import {
   TYPES, TYPE_IDS, DEFAULT_GAS_FACTOR, parseNumber, fmt, fmtEuro, round, toDateStr, addDays, addMonths, monthsBetween,
   daysBetween, formatDate, uid, normalizeState, readingsOf, contractsOf, cumulative, dailyRate, consumption,
   intervals, contractAt, periodSeries, contractReport, checkReading, pickReading, readingCandidates, toCsv,
-  DEFAULT_REMINDER, normalizeReminder, reminderDate, reminderKey, gasFactorInfo, energyBetween,
+  parseDateInput, MONTHS_LONG, DEFAULT_REMINDER, normalizeReminder, reminderDate, reminderKey, gasFactorInfo, energyBetween,
   NOTICE_UNITS, normalizeNotice, noticeLabel, noticeDeadline, noticeText, relevantContract,
 } from './lib.js';
 import { putPhoto, getPhoto, deletePhoto, clearPhotos, photoKeys, shrink, blobToDataUrl, dataUrlToBlob, localPhoto } from './photos.js';
@@ -111,6 +111,8 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  chevronLeft: '<path d="m15 6-6 6 6 6"/>',
 };
 function icon(name, cls = '') {
   return `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
@@ -232,6 +234,7 @@ function renderCapture() {
   if (capture) { drawCrop(); bindCrop(); }
   $('#ocr').addEventListener('click', () => runOcr(m, form));
   $('#drop-photo').addEventListener('click', () => { capture = null; renderCapture(); });
+  bindDateFields(form);
   bindReadingFields(form, m, null);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -256,12 +259,148 @@ function readingFields(m, r) {
       <label>Zählerstand (${unitOf(m)})
         <input name="value" inputmode="decimal" required placeholder="${fmt(12345.6789, m.decimals)}" value="${numIn(r.value)}" class="value-input">
       </label>
-      <label>Datum
-        <input name="date" type="date" required value="${esc(r.date)}" max="${addDays(today(), 1)}">
-      </label>
+      <label>Datum ${dateField('date', r.date, { max: addDays(today(), 1) })}</label>
     </div>
     <label class="check-line"><input type="checkbox" name="reset" ${r.reset ? 'checked' : ''}> Zählerwechsel – neuer Zähler, ab hier neu zählen</label>
     <label>Notiz <input name="note" value="${esc(r.note)}" placeholder="optional"></label>`;
+}
+
+// ---------- Datumsfeld: eintippen, einfügen, kopieren und Kalender zum Aufklappen ----------
+
+/** Textfeld (TT.MM.JJJJ) + Kalenderknopf; der Wert fürs Formular steht im versteckten Feld `name` als JJJJ-MM-TT. */
+function dateField(name, iso, { max = '' } = {}) {
+  return `<span class="datefield" data-datefield data-max="${esc(max)}">
+    <input type="text" class="date-text" inputmode="numeric" autocomplete="off" spellcheck="false" enterkeyhint="done"
+      placeholder="TT.MM.JJJJ" value="${esc(formatDate(iso))}" aria-label="Datum (TT.MM.JJJJ)">
+    <button type="button" class="date-btn" aria-label="Kalender öffnen" aria-expanded="false">${icon('calendar')}</button>
+    <input type="hidden" name="${esc(name)}" value="${esc(iso)}">
+    <span class="date-err small bad" hidden></span>
+  </span>`;
+}
+
+function bindDateFields(root) {
+  $$('[data-datefield]', root).forEach((box) => {
+    const text = $('.date-text', box);
+    const hidden = $('input[type="hidden"]', box);
+    const btn = $('.date-btn', box);
+    const err = $('.date-err', box);
+    const max = box.dataset.max || '';
+    let cal = null;
+    let month = (hidden.value || today()).slice(0, 7); // angezeigter Monat JJJJ-MM
+
+    const setValue = (iso, { fromText = false } = {}) => {
+      hidden.value = iso;
+      if (!fromText) text.value = formatDate(iso);
+      validate();
+      hidden.dispatchEvent(new Event('input', { bubbles: true }));
+      hidden.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const validate = () => {
+      const raw = text.value.trim();
+      const iso = parseDateInput(raw, today());
+      let msg = '';
+      if (!raw) msg = 'Bitte ein Datum eingeben.';
+      else if (!iso) msg = 'Datum nicht erkannt – z. B. 06.12.2026';
+      else if (max && iso > max) msg = 'Das Datum liegt in der Zukunft.';
+      text.setCustomValidity(msg);
+      text.setAttribute('aria-invalid', String(!!msg));
+      err.textContent = msg;
+      err.hidden = !msg || document.activeElement === text && !text.dataset.touched;
+      return msg ? null : iso;
+    };
+    // Tippen/Einfügen: sofort übernehmen, wenn lesbar (Anzeige erst beim Verlassen vereinheitlichen)
+    text.addEventListener('input', (e) => {
+      const iso = validate();
+      if (iso) { hidden.value = iso; month = iso.slice(0, 7); if (cal) drawCal(); }
+      if (e.inputType === 'insertFromPaste' && iso) text.value = formatDate(iso);
+    });
+    text.addEventListener('blur', () => {
+      text.dataset.touched = '1';
+      const iso = validate();
+      if (iso) text.value = formatDate(iso);
+      err.hidden = !text.validationMessage;
+    });
+    text.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); text.blur(); }
+      if (e.key === 'ArrowDown' && e.altKey) { e.preventDefault(); openCal(); }
+    });
+
+    // Kalender
+    const close = () => {
+      cal?.remove(); cal = null;
+      btn.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', close);
+    };
+    const outside = (e) => { if (!box.contains(e.target)) close(); };
+    // Fest am Bildschirm ausrichten – so schneidet auch ein Dialog den Kalender nicht ab
+    const place = () => {
+      const f = text.getBoundingClientRect();
+      const w = Math.min(300, window.innerWidth - 24);
+      const h = cal.offsetHeight;
+      const below = window.innerHeight - f.bottom - 12;
+      const top = below >= h || f.top < h + 12 ? Math.min(f.bottom + 6, window.innerHeight - h - 8) : f.top - h - 6;
+      cal.style.cssText = `top:${Math.max(8, top)}px;left:${Math.max(12, Math.min(f.right - w, window.innerWidth - w - 12))}px;width:${w}px`;
+    };
+    const onScroll = (e) => { if (!cal?.contains(e.target)) close(); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); btn.focus(); } };
+    const drawCal = () => {
+      const [y, m] = month.split('-').map(Number);
+      const first = `${month}-01`;
+      const offset = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7; // Montag = 0
+      const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      const t = today();
+      const cells = [];
+      for (let i = 0; i < offset; i++) cells.push('<span></span>');
+      for (let d = 1; d <= days; d++) {
+        const iso = addDays(first, d - 1);
+        const off = max && iso > max;
+        cells.push(`<button type="button" data-day="${iso}" class="${iso === hidden.value ? 'sel' : ''}${iso === t ? ' today' : ''}" ${off ? 'disabled' : ''}
+          aria-label="${formatDate(iso)}" ${iso === hidden.value ? 'aria-pressed="true"' : ''}>${d}</button>`);
+      }
+      const nextOff = max && `${addMonths(first, 1)}` > max;
+      cal.innerHTML = `
+        <div class="cal-head">
+          <button type="button" data-nav="-1" aria-label="Voriger Monat">${icon('chevronLeft')}</button>
+          <b>${MONTHS_LONG[m - 1]} ${y}</b>
+          <button type="button" data-nav="1" aria-label="Nächster Monat" ${nextOff ? 'disabled' : ''}>${icon('chevron')}</button>
+        </div>
+        <div class="cal-grid cal-wd">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((w) => `<span>${w}</span>`).join('')}</div>
+        <div class="cal-grid">${cells.join('')}</div>
+        <div class="cal-foot">
+          <button type="button" class="btn small ghost" data-pick="${addDays(t, -1)}">Gestern</button>
+          <button type="button" class="btn small" data-pick="${t}">Heute</button>
+        </div>`;
+      $$('[data-nav]', cal).forEach((b) => b.addEventListener('click', () => { month = addMonths(first, Number(b.dataset.nav)).slice(0, 7); drawCal(); }));
+      $$('[data-day], [data-pick]', cal).forEach((b) => b.addEventListener('click', () => {
+        setValue(b.dataset.day || b.dataset.pick);
+        close();
+        text.focus({ preventScroll: true });
+      }));
+    };
+    const openCal = () => {
+      if (cal) return close();
+      month = (validate() || hidden.value || today()).slice(0, 7);
+      cal = document.createElement('div');
+      cal.className = 'cal';
+      cal.setAttribute('role', 'dialog');
+      cal.setAttribute('aria-label', 'Datum wählen');
+      box.append(cal);
+      drawCal();
+      btn.setAttribute('aria-expanded', 'true');
+      document.addEventListener('pointerdown', outside, true);
+      document.addEventListener('keydown', onKey, true);
+      place();
+      window.addEventListener('scroll', onScroll, true);
+      window.addEventListener('resize', close);
+      ($('.sel', cal) || $('.today', cal) || $('[data-day]', cal))?.focus({ preventScroll: true });
+    };
+    btn.addEventListener('click', (e) => { e.preventDefault(); openCal(); });
+    validate();
+    err.hidden = true;
+  });
 }
 
 function readFields(form, m) {
@@ -487,6 +626,7 @@ async function editReading(id) {
       </div>
     </form>`, async (root) => {
     const form = $('#edit-form', root);
+    bindDateFields(form);
     bindReadingFields(form, m, r.id);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
