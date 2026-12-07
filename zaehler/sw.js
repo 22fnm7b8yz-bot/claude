@@ -1,5 +1,5 @@
 // Offline-Cache für die App-Dateien und die Texterkennung (Tesseract vom CDN).
-const CACHE = 'zaehlerstand-v9';
+const CACHE = 'zaehlerstand-v10';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'lib.js', 'ocr.js', 'photos.js', 'store.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
 
 self.addEventListener('install', (e) => {

@@ -3,6 +3,7 @@ import {
   daysBetween, formatDate, uid, normalizeState, readingsOf, contractsOf, cumulative, dailyRate, consumption,
   intervals, contractAt, periodSeries, contractReport, checkReading, pickReading, readingCandidates, toCsv,
   DEFAULT_REMINDER, normalizeReminder, reminderDate, reminderKey, gasFactorInfo, energyBetween,
+  NOTICE_UNITS, normalizeNotice, noticeLabel, noticeDeadline, noticeText, relevantContract,
 } from './lib.js';
 import { putPhoto, getPhoto, deletePhoto, clearPhotos, photoKeys, shrink, blobToDataUrl, dataUrlToBlob, localPhoto } from './photos.js';
 import { detectServer, isRemote, serverInfo, loadRemote, saveRemote, currentRev, api } from './store.js';
@@ -720,11 +721,12 @@ function renderContracts() {
   view.innerHTML = `
     <div class="page-head"><h2 class="page-title">Verträge</h2>
       <div class="row">
-        <button type="button" class="btn small ghost" id="remind-settings" title="Erinnerung vor Vertragsende einstellen"
-          aria-label="Erinnerung vor Vertragsende einstellen">${icon(remindOn ? 'bell' : 'bellOff')} Erinnerung</button>
+        <button type="button" class="btn small ghost" id="remind-settings" title="Erinnerung einstellen"
+          aria-label="Erinnerung für ${esc(currentMeter().name)} einstellen">${icon(remindOn ? 'bell' : 'bellOff')} Erinnerung</button>
         <button type="button" class="btn primary small" id="add-contract">${icon('plus')} Vertrag</button>
       </div></div>
-    ${state.meters.map((m) => {
+    ${meterChips(currentMeter().id)}
+    ${[currentMeter()].map((m) => {
       const cs = contractsOf(state, m.id);
       const series = cumulative(readingsOf(state, m.id));
       return `<section class="card">
@@ -732,6 +734,7 @@ function renderContracts() {
         ${cs.length ? cs.map((c) => contractCard(m, c, contractReport(m, c, series, t, { contracts: cs }))).join('') : '<p class="muted small">Noch kein Vertrag.</p>'}
       </section>`;
     }).join('')}`;
+  bindMeterChips(view, renderContracts);
   $('#add-contract').addEventListener('click', () => editContract(null));
   $('#remind-settings').addEventListener('click', openReminderSettings);
   loadReminderStatus();
@@ -752,20 +755,43 @@ function loadReminderStatus() {
 function openReminderSettings() {
   const ha = isRemote() && serverInfo()?.homeAssistant;
   openDialog(`
-    <h2>🔔 Erinnerung vor Vertragsende</h2>
+    <h2 class="with-ico">${icon('bell')} Erinnerung</h2>
+    <div id="rem-meter"></div>
     ${ha ? `
+      <h3 class="small">Für alle Verträge</h3>
       <label>Benachrichtigung an
         <select id="remind-service"><option value="">wird geladen …</option></select></label>
       <label>Täglich prüfen um
         <input type="time" id="check-time" value="${esc(state.settings.checkTime)}"></label>
-      <p class="small muted">Der Raspberry Pi prüft <b>einmal am Tag</b> zu dieser Uhrzeit, ob ein Vertrag bald endet,
-        und schickt dann die Erinnerung über Home Assistant aufs Handy – auch wenn die App geschlossen ist.
-        Wie viele Tage vorher, stellst du je Vertrag unter <b>Bearbeiten</b> ein (Standard: ${DEFAULT_REMINDER.days} Tage).</p>
+      <p class="small muted">Der Raspberry Pi prüft <b>einmal am Tag</b> zu dieser Uhrzeit, ob eine Erinnerung fällig ist,
+        und schickt sie über Home Assistant aufs Handy – auch wenn die App geschlossen ist.</p>
       <p class="small" id="next-check"></p>`
     : `<p class="small muted">${isRemote() ? 'Der Server ist nicht mit Home Assistant verbunden.' : 'Benachrichtigungen aufs Handy gibt es, wenn die App auf dem Raspberry Pi läuft.'}
-        Bis dahin zeigt die Vertragskarte ab dem Erinnerungstag einen Hinweis. Wie viele Tage vorher, je Vertrag unter <b>Bearbeiten</b>.</p>`}
+        Bis dahin zeigt die Vertragskarte ab dem Erinnerungstag einen Hinweis.</p>`}
     <div class="row end"><span class="grow"></span><button type="button" class="btn primary" data-close>Fertig</button></div>`, async (root) => {
     dialog.addEventListener('close', renderContracts, { once: true });
+    // Erinnerung des Vertrags zum gerade gewählten Zähler (Strom, Gas, Wasser …)
+    const showMeter = () => {
+      const box = $('#rem-meter', root);
+      const m = currentMeter();
+      const c = relevantContract(state, m.id, today());
+      box.innerHTML = `${meterChips(m.id, 'data-rem-meter')}
+        ${c ? `<fieldset><legend>${esc(m.name)}: ${esc(c.provider || 'Vertrag')} <span class="muted small">bis ${formatDate(c.end)}</span></legend>
+            <p class="small">Kündigungsfrist: <b>${c.noticePeriod ? esc(noticeText(c)) : 'nicht eingetragen'}</b>${c.noticePeriod ? ` → kündigen bis <b>${formatDate(noticeDeadline(c))}</b>` : ''}
+              <button type="button" class="link small" data-edit-rem="${esc(c.id)}">ändern</button></p>
+            ${reminderControls(c.reminder, !!c.noticePeriod)}
+          </fieldset>`
+        : `<p class="msg warn">Für ${esc(m.name)} gibt es noch keinen Vertrag. <button type="button" class="link" data-new-contract>Vertrag anlegen</button></p>`}`;
+      $$('[data-rem-meter]', box).forEach((b) => b.addEventListener('click', () => { ui.meter = b.dataset.remMeter; document.body.dataset.type = currentMeter().type; showMeter(); }));
+      $('[data-new-contract]', box)?.addEventListener('click', () => { dialog.close(); editContract(null); });
+      $('[data-edit-rem]', box)?.addEventListener('click', () => { dialog.close(); editContract(c.id); });
+      if (!c) return;
+      bindReminderControls(box, () => ({ end: c.end, deadline: noticeDeadline(c) }), (reminder) => {
+        c.reminder = reminder;
+        save();
+      });
+    };
+    showMeter();
     if (!ha) return;
     const showNext = () => api('api/reminders').then(({ nextCheck }) => {
       const nc = $('#next-check', root);
@@ -799,6 +825,50 @@ function openReminderSettings() {
   });
 }
 
+/** Eingabe „Erinnerung x Tage vor Kündigungstermin“ – im Vertragsdialog und in den Erinnerungs-Einstellungen. */
+function reminderControls(rem, hasNotice) {
+  return `<div class="rem-controls">
+    <label class="check-line"><input type="checkbox" name="remEnabled" ${rem.enabled ? 'checked' : ''}> Erinnern</label>
+    <label class="rem-days" data-rem>
+      <input name="remDays" type="number" min="0" max="730" inputmode="numeric" value="${rem.days}" aria-label="Tage vorher">
+      <span data-rem-ref>Tage vor ${hasNotice ? 'Ablauf der Kündigungsfrist' : 'Vertragsende'}</span></label>
+    <div class="chips small-chips" data-rem>${[7, 14, 30, 60].map((d) => `<button type="button" class="chip" data-days="${d}" aria-label="${d} Tage">${d}</button>`).join('')}</div>
+    <p class="small rem-preview" data-rem-preview></p>
+  </div>`;
+}
+
+/** base() liefert { end, deadline } – deadline = Kündigungstermin oder null. onChange(reminder) bei jeder Änderung. */
+function bindReminderControls(root, base, onChange) {
+  const box = $('.rem-controls', root);
+  const en = $('[name="remEnabled"]', box);
+  const days = $('[name="remDays"]', box);
+  const sync = (changed) => {
+    $$('[data-rem]', box).forEach((x) => { x.hidden = !en.checked; });
+    const n = parseInt(days.value, 10);
+    const { end, deadline } = base();
+    $('[data-rem-ref]', box).textContent = `Tage vor ${deadline ? 'Ablauf der Kündigungsfrist' : 'Vertragsende'}`;
+    const pv = $('[data-rem-preview]', box);
+    if (!en.checked) pv.innerHTML = '<span class="muted">Keine Erinnerung für diesen Vertrag.</span>';
+    else if (end && n >= 0) {
+      const ref = deadline || end;
+      const d = addDays(ref, -n);
+      const past = d < today();
+      pv.innerHTML = `${deadline ? `Kündigen bis <b>${formatDate(deadline)}</b> · ` : `Vertragsende <b>${formatDate(end)}</b> · `}Erinnerung am <b>${formatDate(d)}</b>`
+        + `${isRemote() ? ` <span class="muted">um ${esc(state.settings.checkTime)} Uhr</span>` : ''}`
+        + `${past && ref >= today() ? ' <span class="muted">(Termin liegt schon zurück – kommt bei der nächsten Prüfung)</span>' : ''}`
+        + `${ref < today() ? ` <span class="bad">(${deadline ? 'Kündigungsfrist' : 'Vertrag'} schon abgelaufen)</span>` : ''}`
+        + `${deadline ? '' : '<br><span class="muted">Tipp: Kündigungsfrist eintragen, dann wird rechtzeitig vor dem Kündigungstermin erinnert.</span>'}`;
+    } else pv.textContent = '';
+    $$('[data-days]', box).forEach((b) => b.setAttribute('aria-selected', String(Number(b.dataset.days) === n)));
+    if (changed && (n >= 0 || !en.checked)) onChange?.(normalizeReminder({ enabled: en.checked, days: days.value }));
+  };
+  en.addEventListener('change', () => sync(true));
+  days.addEventListener('input', () => sync(true));
+  $$('[data-days]', box).forEach((b) => b.addEventListener('click', () => { days.value = b.dataset.days; sync(true); }));
+  sync(false);
+  return () => sync(false);
+}
+
 function reminderLine(c, rep) {
   const r = c.reminder;
   if (!r.enabled) return '<p class="small muted remind-line">🔕 Keine Erinnerung</p>';
@@ -806,7 +876,7 @@ function reminderLine(c, rep) {
   const date = reminderDate(c);
   const noDevice = isRemote() && serverInfo()?.homeAssistant && !state.settings.notifyService;
   return `<p class="small remind-line" data-remind-key="${esc(reminderKey(c))}">🔔 Erinnerung am <b>${formatDate(date)}</b>
-    <span class="muted">(${r.days} Tage vor Ende${isRemote() ? `, Prüfung um ${esc(state.settings.checkTime)} Uhr` : ''})</span>${noDevice ? ' – <span class="bad">kein Gerät gewählt</span>' : ''}</p>`;
+    <span class="muted">(${r.days} Tage vor ${c.noticePeriod ? `Kündigungstermin ${formatDate(noticeDeadline(c))}` : 'Vertragsende'}${isRemote() ? `, Prüfung um ${esc(state.settings.checkTime)} Uhr` : ''})</span>${noDevice ? ' – <span class="bad">kein Gerät gewählt</span>' : ''}</p>`;
 }
 
 function contractCard(m, c, rep) {
@@ -816,7 +886,9 @@ function contractCard(m, c, rep) {
   const balanceHtml = balance == null ? '<span class="muted">– (Zählerstände fehlen)</span>'
     : balance >= 0 ? `<b class="good">≈ ${fmtEuro(balance)} Guthaben</b>` : `<b class="bad">≈ ${fmtEuro(-balance)} Nachzahlung</b>`;
   const priceText = m.type === 'wasser' ? `${fmt(c.price, 2)} €/m³` : `${fmt(c.price, 2)} ct/kWh`;
+  const deadline = noticeDeadline(c);
   const soon = rep.status === 'running' && (c.reminder.enabled ? today() >= reminderDate(c) : rep.daysLeft <= 90);
+  const dlLeft = deadline ? daysBetween(today(), deadline) + 1 : null;
   return `<article class="contract">
     <div class="row between">
       <div><b>${esc(c.provider || 'Vertrag')}</b>${c.tariff ? ` <span class="muted">· ${esc(c.tariff)}</span>` : ''}
@@ -825,11 +897,14 @@ function contractCard(m, c, rep) {
     </div>
     ${reminderLine(c, rep)}
     <div class="progress" aria-label="Laufzeit ${fmt(rep.progress * 100, 0)} % vergangen"><span style="width:${(rep.progress * 100).toFixed(1)}%"></span></div>
-    ${soon ? `<p class="msg warn">⏰ Vertrag endet in ${rep.daysLeft} Tagen${c.notice ? ` – Kündigungsfrist: ${esc(c.notice)}` : ''}.</p>` : ''}
+    ${soon ? (deadline
+      ? `<p class="msg ${dlLeft > 0 ? 'warn' : 'error'}">⏰ ${dlLeft > 0 ? `Kündigen bis <b>${formatDate(deadline)}</b> – noch ${dlLeft} ${dlLeft === 1 ? 'Tag' : 'Tage'}` : `Kündigungsfrist am ${formatDate(deadline)} abgelaufen`}. Vertrag endet in ${rep.daysLeft} Tagen.</p>`
+      : `<p class="msg warn">⏰ Vertrag endet in ${rep.daysLeft} Tagen${c.notice ? ` – Kündigungsfrist: ${esc(c.notice)}` : ''}.</p>`) : ''}
     <dl class="facts">
       <div><dt>Arbeitspreis</dt><dd>${priceText}</dd></div>
       <div><dt>Grundpreis</dt><dd>${fmtEuro(c.basePrice)} / Monat</dd></div>
       <div><dt>Abschlag</dt><dd>${fmtEuro(c.advance)} / Monat</dd></div>
+      ${noticeText(c) ? `<div><dt>Kündigungsfrist</dt><dd>${esc(noticeText(c))}${deadline ? `<br><span class="small muted">kündigen bis ${formatDate(deadline)}</span>` : ''}</dd></div>` : ''}
       ${m.type === 'gas' ? `<div class="span"><dt>Umrechnung Gas</dt><dd>${rep.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })} kWh je m³
         <span class="small ${rep.factorInfo.estimated ? 'bad' : 'muted'}">– ${c.factor
           ? (c.factorOrigin === 'zaehler' ? 'vom Zähler übernommen – bitte mit der Abrechnung prüfen'
@@ -860,7 +935,7 @@ function editContract(id, followId) {
   const c = existing || {
     meterId: meter.id, provider: base?.provider || '', tariff: '', customerNo: base?.customerNo || '', start,
     end: addDays(addMonths(start, 12), -1), price: base?.price ?? '', basePrice: base?.basePrice ?? '', advance: base?.advance ?? '',
-    factor: base?.factor ?? null, brennwert: base?.brennwert ?? null, zustand: base?.zustand ?? null, notice: base?.notice || '', note: '', reminder: normalizeReminder(base?.reminder),
+    factor: base?.factor ?? null, brennwert: base?.brennwert ?? null, zustand: base?.zustand ?? null, notice: base?.notice || '', noticePeriod: base?.noticePeriod || null, note: '', reminder: normalizeReminder(base?.reminder),
   };
   const rem = c.reminder || normalizeReminder(null);
   openDialog(`
@@ -880,7 +955,17 @@ function editContract(id, followId) {
           <label>bis <input type="date" name="end" required value="${esc(c.end)}"></label>
           <label>Monate <input name="months" inputmode="numeric" value="${monthsBetween(c.start, c.end)}"></label>
         </div>
-        <label>Kündigungsfrist <input name="notice" value="${esc(c.notice)}" placeholder="z. B. 1 Monat zum Laufzeitende"></label>
+        <label>Kündigungsfrist <span class="unit">zum Vertragsende</span>
+          <span class="notice-row">
+            <input name="noticeN" type="number" min="0" max="730" inputmode="numeric" value="${c.noticePeriod?.n ?? ''}" placeholder="–" aria-label="Kündigungsfrist Anzahl">
+            <select name="noticeUnit" aria-label="Kündigungsfrist Einheit">${Object.entries(NOTICE_UNITS).map(([u, [, pl]]) => `<option value="${u}" ${(c.noticePeriod?.unit || 'monate') === u ? 'selected' : ''}>${pl}</option>`).join('')}</select>
+          </span></label>
+        ${c.notice && !c.noticePeriod ? `<p class="small muted">Bisher notiert: „${esc(c.notice)}“</p>` : ''}
+        <div class="rem-box">
+          <div class="rem-head">🔔 Erinnerung</div>
+          ${reminderControls(rem, !!c.noticePeriod)}
+          ${existing && isRemote() ? '<button type="button" class="btn small" id="rem-test" data-rem>🧪 Erinnerung jetzt testen</button> <span id="rem-test-msg" class="small"></span>' : ''}
+        </div>
       </fieldset>
       <fieldset><legend>Preise</legend>
         <div class="grid3">
@@ -892,13 +977,6 @@ function editContract(id, followId) {
       </fieldset>
       <fieldset data-gas><legend>🔥 Abrechnung Gas: Umrechnung in kWh</legend>
         ${gasFields(c, { optional: true, fallback: gasFactorInfo(meter, contractsOf(state, meter.id).filter((x) => x.id !== c.id), c.start) })}
-      </fieldset>
-      <fieldset><legend>🔔 Erinnerung vor Vertragsende</legend>
-        <label class="check-line"><input type="checkbox" name="remEnabled" ${rem.enabled ? 'checked' : ''}> Erinnern, bevor der Vertrag endet</label>
-        <label data-rem>Tage vor Vertragsende <input name="remDays" type="number" min="0" max="730" inputmode="numeric" value="${rem.days}"></label>
-        <div class="chips small-chips" data-rem>${[14, 30, 60, 90].map((d) => `<button type="button" class="chip" data-days="${d}">${d} Tage</button>`).join('')}</div>
-        <p class="small" id="rem-preview" data-rem></p>
-        ${existing && isRemote() ? '<button type="button" class="btn small" id="rem-test" data-rem>🧪 Erinnerung jetzt testen</button> <span id="rem-test-msg" class="small"></span>' : ''}
       </fieldset>
       <label>Notiz <input name="note" value="${esc(c.note)}" placeholder="optional"></label>
       <div class="row end">
@@ -918,25 +996,15 @@ function editContract(id, followId) {
     syncType();
     el.meterId.addEventListener('change', syncType);
     bindGasFields(form);
-    const syncRem = () => {
-      $$('[data-rem]', form).forEach((x) => { x.hidden = !el.remEnabled.checked; });
-      const days = parseInt(el.remDays.value, 10);
-      const pv = $('#rem-preview', form);
-      if (el.end.value && days >= 0) {
-        const d = addDays(el.end.value, -days);
-        const past = d < today();
-        pv.innerHTML = `→ am <b>${formatDate(d)}</b>${isRemote() ? ` bei der täglichen Prüfung um ${esc(state.settings.checkTime)} Uhr` : ''}${past ? ' <span class="muted">(Termin liegt schon zurück – wird gleich nach dem Speichern geschickt)</span>' : ''}`
-          + `${el.notice.value.trim() ? `<br><span class="muted">Kündigungsfrist: ${esc(el.notice.value.trim())} – die Erinnerung sollte deutlich davor liegen.</span>` : ''}`;
-      } else pv.textContent = '';
-      $$('[data-days]', form).forEach((b) => b.setAttribute('aria-selected', String(Number(b.dataset.days) === days)));
-    };
+    const noticeOf = () => normalizeNotice({ n: el.noticeN.value, unit: el.noticeUnit.value });
+    const syncRem = bindReminderControls(form, () => ({
+      end: el.end.value, deadline: el.end.value && noticeOf() ? noticeDeadline({ end: el.end.value, noticePeriod: noticeOf() }) : null,
+    }));
     // setTimeout: erst nachdem „Monate“/„von“ das Ende angepasst haben
-    ['remEnabled', 'remDays', 'end', 'notice', 'start', 'months'].forEach((n) => {
+    ['end', 'noticeN', 'noticeUnit', 'start', 'months'].forEach((n) => {
       el[n].addEventListener('input', () => setTimeout(syncRem));
       el[n].addEventListener('change', () => setTimeout(syncRem));
     });
-    $$('[data-days]', form).forEach((b) => b.addEventListener('click', () => { el.remDays.value = b.dataset.days; syncRem(); }));
-    syncRem();
     $('#rem-test', form)?.addEventListener('click', async () => {
       const out = $('#rem-test-msg', form);
       out.textContent = 'wird gesendet …';
@@ -965,7 +1033,7 @@ function editContract(id, followId) {
         factor: calc(fd.get('factor')), brennwert: calc(fd.get('brennwert')), zustand: calc(fd.get('zustand')),
         // Herkunftsvermerk bleibt nur, solange der übernommene Wert unverändert ist
         factorOrigin: existing?.factorOrigin === 'zaehler' && calc(fd.get('factor')) === existing.factor ? 'zaehler' : '',
-        notice: fd.get('notice').trim(), note: fd.get('note').trim(),
+        noticePeriod: noticeOf(), notice: noticeOf() ? '' : (existing?.notice || base?.notice || ''), note: fd.get('note').trim(),
         reminder: normalizeReminder({ enabled: fd.get('remEnabled') === 'on', days: fd.get('remDays') }),
       };
       if (data.end < data.start) return toast('Das Ende liegt vor dem Beginn.');

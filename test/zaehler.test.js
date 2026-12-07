@@ -232,16 +232,17 @@ test('Server: Daten, Fotos und Benachrichtigungen über die API', async () => {
 
 // ---------- Erinnerung vor Vertragsende ----------
 
-import { reminderDate, zonedTime, dueReminders, reminderKey, reminderText, normalizeReminder, nextCheckAt } from '../zaehler/lib.js';
+import { reminderDate, zonedTime, dueReminders, reminderKey, reminderText, normalizeReminder, nextCheckAt,
+  parseNotice, noticeDeadline, noticeText, relevantContract } from '../zaehler/lib.js';
 
-const contractState = (reminder, extra = {}) => normalizeState({
+const contractState = (reminder, extra = {}, contract = {}) => normalizeState({
   meters: [{ id: 'strom', type: 'strom', name: 'Strom' }],
-  contracts: [{ id: 'c1', meterId: 'strom', provider: 'Stadtwerke', start: '2026-01-01', end: '2026-12-31', notice: '1 Monat', reminder }],
+  contracts: [{ id: 'c1', meterId: 'strom', provider: 'Stadtwerke', start: '2026-01-01', end: '2026-12-31', reminder, ...contract }],
   settings: { notifyService: 'mobile_app_pixel_7', timeZone: 'Europe/Berlin', ...extra },
 });
 
 test('Erinnerung: Termin, Zeitzone und Standardwerte', () => {
-  assert.deepEqual(normalizeReminder(undefined), { enabled: true, days: 60 });
+  assert.deepEqual(normalizeReminder(undefined), { enabled: true, days: 30 });
   assert.deepEqual(normalizeReminder({ enabled: false, days: '30' }), { enabled: false, days: 30 });
   const st = contractState({ days: 30 });
   assert.equal(st.settings.checkTime, '09:00');
@@ -250,7 +251,43 @@ test('Erinnerung: Termin, Zeitzone und Standardwerte', () => {
   assert.equal(new Date(zonedTime('2026-07-01', '08:15', 'Europe/Berlin')).toISOString(), '2026-07-01T06:15:00.000Z');
   const { title, message } = reminderText(st, st.contracts[0], '2026-12-01');
   assert.match(title, /Strom \(Stadtwerke\): Vertrag endet bald/);
-  assert.match(message, /31\.12\.2026 – in 31 Tagen\. Kündigungsfrist: 1 Monat\./);
+  assert.match(message, /31\.12\.2026 – in 31 Tagen\. Jetzt/);
+});
+
+test('Kündigungsfrist: lesen, Kündigungstermin, Erinnerung davor', () => {
+  assert.deepEqual(parseNotice('3 Monate zum Laufzeitende'), { n: 3, unit: 'monate' });
+  assert.deepEqual(parseNotice('6 Wochen'), { n: 6, unit: 'wochen' });
+  assert.deepEqual(parseNotice('14 Tage'), { n: 14, unit: 'tage' });
+  assert.deepEqual(parseNotice('1 Jahr'), { n: 12, unit: 'monate' });
+  assert.equal(parseNotice('jederzeit'), null);
+  // alter Freitext wird übernommen
+  const st = contractState({ days: 30 }, {}, { notice: '3 Monate zum Laufzeitende' });
+  const c = st.contracts[0];
+  assert.deepEqual(c.noticePeriod, { n: 3, unit: 'monate' });
+  assert.equal(noticeDeadline(c), '2026-09-30');
+  assert.equal(reminderDate(c), '2026-08-31');
+  assert.equal(noticeText(c), '3 Monate zum Vertragsende');
+  assert.equal(noticeDeadline({ end: '2026-12-31', noticePeriod: { n: 2, unit: 'wochen' } }), '2026-12-17');
+  assert.equal(noticeDeadline({ end: '2026-12-31', noticePeriod: { n: 1, unit: 'monate' } }), '2026-11-30');
+  assert.equal(normalizeState({ meters: [{ id: 's', type: 'strom' }], contracts: [{ meterId: 's', start: '2026-01-01', noticePeriod: { n: 0, unit: 'monate' } }] }).contracts[0].noticePeriod, null);
+  const { title, message } = reminderText(st, c, '2026-08-31');
+  assert.match(title, /Kündigungsfrist läuft ab/);
+  assert.match(message, /Kündigen bis spätestens 30\.09\.2026 – noch 31 Tage \(Frist 3 Monate zum Vertragsende am 31\.12\.2026\)/);
+  // fällig ab Erinnerungstag, nach dem Kündigungstermin nicht mehr
+  const at = (iso) => Date.parse(iso);
+  assert.equal(dueReminders(st, at('2026-08-31T07:00:00Z'), new Set()).length, 1);
+  assert.equal(dueReminders(st, at('2026-10-01T07:00:00Z'), new Set()).length, 0);
+});
+
+test('Erinnerung: relevanter Vertrag eines Zählers', () => {
+  const st = normalizeState({ meters: [{ id: 'g', type: 'gas' }], contracts: [
+    { id: 'alt', meterId: 'g', start: '2025-01-01', end: '2025-12-31' },
+    { id: 'jetzt', meterId: 'g', start: '2026-01-01', end: '2026-12-31' },
+    { id: 'neu', meterId: 'g', start: '2027-01-01', end: '2027-12-31' }] });
+  assert.equal(relevantContract(st, 'g', '2026-05-01').id, 'jetzt');
+  assert.equal(relevantContract(st, 'g', '2024-05-01').id, 'alt');
+  assert.equal(relevantContract(st, 'g', '2028-05-01').id, 'neu');
+  assert.equal(relevantContract(st, 'x', '2026-05-01'), null);
 });
 
 test('Erinnerung: fällig erst ab Termin, nur einmal, nicht nach Vertragsende, nicht wenn aus', () => {
