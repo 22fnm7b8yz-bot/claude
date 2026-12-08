@@ -144,6 +144,9 @@ live von den Portalen abgefragt und in einer gemeinsamen Liste angezeigt.
 - **Doppelte Angebote** (gleiche PLZ, Preis, Fläche, Zimmer auf beiden Portalen) werden zusammengefasst („auch bei …“)
 - **„NEU“-Markierung** für Angebote, die seit der letzten Suche dazugekommen sind
 - **Gemeinsame Merkliste** mit Notizen (für alle Benutzer und Geräte gleich, mit Namen), Angebote ausblenden, **Suchen speichern**
+- **Auswählen** (wie in der iPhone-Fotos-App): mehrere Angebote antippen oder „Alle auswählen“, dann auf einmal
+  **teilen** (Teilen-Menü des Handys bzw. WhatsApp/E-Mail/SMS/Kopieren), als **Excel-Liste** mit allen Daten herunterladen,
+  **merken**, **ausblenden** oder aus der Merkliste **entfernen**
 - **Automatisch aktualisieren** alle 10 Minuten mit Browser-Benachrichtigung bei neuen Angeboten (solange die Seite offen ist)
 - Suche steckt in der Adresszeile → als Lesezeichen speichern oder teilen
 
@@ -191,7 +194,8 @@ anderen laufen weiter. Die Nutzungsbedingungen der Portale gelten weiterhin.
 | `wohnungen/lib/geo.js` | Ort/PLZ → Koordinaten (OpenStreetMap Nominatim) |
 | `wohnungen/lib/benutzer.js` | Gespeicherte Suchen, ausgeblendete und gesehene Angebote pro Benutzer |
 | `wohnungen/lib/merkliste.js` | Gemeinsame Merkliste: Speichern als JSON-Datei, Daten prüfen |
-| `wohnungen/lib/common.js` | Zahlen/Daten lesen, Filter, Sortierung, Dubletten (Server und Browser) |
+| `wohnungen/lib/common.js` | Zahlen/Daten lesen, Filter, Sortierung, Dubletten, Text zum Teilen (Server und Browser) |
+| `wohnungen/lib/export.js`, `xlsx.js` | Excel-Liste der ausgewählten Angebote (eigener .xlsx-Schreiber ohne Abhängigkeiten) |
 | `wohnungen/app.js` | Oberfläche, Merkliste, gespeicherte Suchen, Benachrichtigungen |
 | `wohnungen/config.yaml`, `Dockerfile`, `DOCS.md` | Home-Assistant-Add-on (Ingress, Seitenleiste) |
 | `test/wohnungen.test.js` | Tests (mit simulierten Portal-Antworten) |

@@ -263,3 +263,53 @@ dialog .btns button:only-child { border-left: 0; }
   .toolbar select { flex: 1 1 100%; }
   .mini { flex: 1 1 0; font-size: 14px; }
 }
+
+/* ---------- Mehrfachauswahl ---------- */
+.select-btn { border-radius: 999px; padding: 7px 16px; font-weight: 600; font-size: 15px; }
+.toolbar .grow { flex: 1 1 200px; }
+.item .check { display: none; position: absolute; right: 10px; bottom: 10px; width: 26px; height: 26px; border-radius: 50%;
+  border: 2px solid #fff; background: rgba(0, 0, 0, 0.25); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
+.selecting .item { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.selecting .item .check { display: block; }
+.selecting .item .btns { opacity: 0.35; pointer-events: none; }
+.item.selected { box-shadow: 0 0 0 3px var(--blue), var(--shadow); }
+.item.selected .check { background: var(--blue)
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 12.5 4 4 8-9' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px no-repeat; }
+.item.selected .thumb img { opacity: 0.85; }
+body.selecting { padding-bottom: 150px; }
+
+.selbar { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); bottom: 16px; width: min(560px, calc(100% - 24px));
+  padding: 10px 12px 8px; border-radius: 18px; background: var(--bar); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18); border: 0.5px solid var(--sep); animation: up 0.2s ease-out; }
+@keyframes up { from { transform: translate(-50%, 20px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+.selbar-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 6px; font-size: 15px; }
+.selbar-top b { font-weight: 600; }
+.selbar .link { font-size: 15px; }
+.selbar .link.strong { font-weight: 600; }
+.selbar-actions { display: flex; justify-content: space-around; border-top: 0.5px solid var(--sep); padding-top: 6px; }
+.selbar-actions button { flex: 1 1 0; flex-direction: column; gap: 2px; background: none; color: var(--blue); font-size: 11px; font-weight: 500; padding: 4px 2px; }
+.selbar-actions button.danger { color: var(--red); }
+.selbar-actions button:disabled { color: var(--muted); opacity: 0.5; cursor: default; }
+.selbar-actions svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+.toast { position: fixed; z-index: 40; left: 50%; transform: translateX(-50%); top: calc(14px + env(safe-area-inset-top));
+  max-width: calc(100% - 32px); padding: 10px 18px; border-radius: 999px; background: color-mix(in srgb, var(--text) 85%, transparent);
+  color: var(--bg); font-size: 15px; font-weight: 500; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); animation: pop 0.2s ease-out; }
+
+/* Teilen-Dialog */
+dialog form.share textarea { display: block; width: calc(100% - 32px); margin: 0 16px 12px; padding: 8px 10px; border: 0; border-radius: 8px;
+  background: var(--fill); color: var(--text); font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; resize: none; }
+.share-targets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 0 12px 14px; }
+.share-targets > * { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px; border-radius: 10px;
+  background: var(--fill); color: var(--text); font-size: 22px; text-decoration: none !important; }
+.share-targets span { font-size: 11px; font-weight: 500; }
+dialog form > p.small { padding-top: 0; }
+
+@media (max-width: 700px) {
+  /* wie in der Fotos-App: die Aktionsleiste ersetzt unten die Tab-Leiste */
+  body.selecting .tabs { display: none; }
+  .selbar { left: 0; right: 0; bottom: 0; width: auto; transform: none; border-radius: 0; border-width: 0.5px 0 0;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom)); animation: none; box-shadow: none; }
+  .toolbar .select-btn { flex: 1 1 100%; }
+  #fav-toolbar .select-btn { flex: 0 0 auto; }
+}

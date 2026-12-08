@@ -188,3 +188,22 @@ export function readCriteria(get) {
     seiten: Math.min(Math.max(num('seiten') || 2, 1), 5),
   };
 }
+
+/** Text zum Teilen mehrerer Angebote (WhatsApp, E-Mail, Nachrichten) */
+export function shareText(listings, { title } = {}) {
+  const fmt = (n, d = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const n = listings.length;
+  const kind = listings.every((l) => l.objekt === 'haus') ? 'Haus' : listings.every((l) => l.objekt !== 'haus') ? 'Wohnung' : 'Immobilie';
+  const plural = { Haus: 'Häuser', Wohnung: 'Wohnungen', Immobilie: 'Immobilien' }[kind];
+  const lines = [title || `🏠 ${n} ${n === 1 ? kind : plural}, die dich interessieren könnten:`, ''];
+  listings.forEach((l, i) => {
+    const ppm = pricePerSqm(l);
+    const price = l.price != null ? `${fmt(l.price)} €${l.angebot === 'miete' ? '/Monat' : ''}` : (l.priceText || 'Preis auf Anfrage');
+    const facts = [price, l.area && `${fmt(l.area, l.area % 1 ? 1 : 0)} m²`, l.rooms && `${fmt(l.rooms, l.rooms % 1 ? 1 : 0)} Zi.`, ppm && `${fmt(ppm, 2)} €/m²`]
+      .filter(Boolean).join(' · ');
+    lines.push(`${i + 1}. ${clean(l.title)}`, `   ${facts}`);
+    if (l.address) lines.push(`   📍 ${clean(l.address)}`);
+    lines.push(`   ${l.url}`, '');
+  });
+  return lines.join('\n').trim();
+}

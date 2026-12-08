@@ -114,12 +114,17 @@
         </select>
         <label class="mini"><input type="checkbox" id="only-new"> nur neue</label>
         <label class="mini"><input type="checkbox" id="show-hidden"> ausgeblendete</label>
+        <button type="button" class="tinted select-btn" data-select="suche">Auswählen</button>
       </div>
       <div id="results" class="grid"></div>
       <div id="more-portals"></div>
     </section>
 
     <section id="tab-merkliste" hidden>
+      <div class="toolbar" id="fav-toolbar" hidden>
+        <span class="muted small grow">Die Merkliste ist gemeinsam – alle sehen dieselben Einträge und Notizen.</span>
+        <button type="button" class="tinted select-btn" data-select="merkliste">Auswählen</button>
+      </div>
       <div id="favs" class="grid"></div>
     </section>
 
@@ -131,6 +136,39 @@
   <footer class="muted small">
     Daten von ImmoScout24 und Kleinanzeigen, live abgefragt. Alle Angaben ohne Gewähr – Details immer im Original-Inserat prüfen.
   </footer>
+
+  <!-- Aktionsleiste bei Mehrfachauswahl (wie die Werkzeugleiste in der iPhone-Fotos-App) -->
+  <div id="selbar" class="selbar" hidden>
+    <div class="selbar-top">
+      <button type="button" class="link" id="sel-all">Alle auswählen</button>
+      <b id="sel-count">0 ausgewählt</b>
+      <button type="button" class="link strong" id="sel-done">Fertig</button>
+    </div>
+    <div class="selbar-actions">
+      <button type="button" data-sel="share">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5"/><path d="M8 10H6.5A1.5 1.5 0 0 0 5 11.5v8A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-8a1.5 1.5 0 0 0-1.5-1.5H16"/></svg>
+        <span>Teilen</span>
+      </button>
+      <button type="button" data-sel="excel">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9h17M3.5 14.5h17M9.5 4v16"/></svg>
+        <span>Excel</span>
+      </button>
+      <button type="button" data-sel="fav" data-scope="suche">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>
+        <span>Merken</span>
+      </button>
+      <button type="button" data-sel="hide" data-scope="suche">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6.5 9-6.5 9 6.5 9 6.5-3.5 6.5-9 6.5S3 12 3 12z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 20 20 4"/></svg>
+        <span>Ausblenden</span>
+      </button>
+      <button type="button" data-sel="unfav" data-scope="merkliste" class="danger">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.5h15M9.5 6.5V4.5h5v2M6.5 6.5l1 13.5h9l1-13.5M10 10.5v6M14 10.5v6"/></svg>
+        <span>Entfernen</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <dialog id="dialog"></dialog>
 
