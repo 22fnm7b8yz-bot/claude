@@ -14,6 +14,7 @@ import * as immoscout from './lib/immoscout.js';
 import * as kleinanzeigen from './lib/kleinanzeigen.js';
 import { createMerkliste, userFrom } from './lib/merkliste.js';
 import { createBenutzerDaten, userIdFrom } from './lib/benutzer.js';
+import { exportXlsx, createExportStore } from './lib/export.js';
 import { existsSync } from 'node:fs';
 
 export const SOURCES = { [immoscout.id]: immoscout, [kleinanzeigen.id]: kleinanzeigen };
@@ -85,10 +86,31 @@ async function readJson(req, limit = 100e3) {
 export function createServer({
   merkliste = createMerkliste(path.join(DATA_DIR, 'merkliste.json')),
   benutzer = createBenutzerDaten(path.join(DATA_DIR, 'benutzer')),
+  exports = createExportStore(),
 } = {}) {
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
+      // Excel-Export: Auswahl per POST schicken, Datei danach per GET (normaler Download-Link) holen
+      if (url.pathname === '/api/export' && req.method === 'POST') {
+        const { items } = await readJson(req, 5e6);
+        if (!Array.isArray(items) || !items.length) return send(res, 400, { error: 'Keine Angebote ausgewählt' });
+        const filename = `wohnungen-${new Date().toISOString().slice(0, 10)}.xlsx`;
+        const id = exports.add(exportXlsx(items), filename);
+        return send(res, 200, { url: `api/export/${id}`, filename, count: Math.min(items.length, 1000) });
+      }
+      const ex = url.pathname.match(/^\/api\/export\/([0-9a-f-]{36})$/);
+      if (ex && req.method === 'GET') {
+        const file = exports.get(ex[1]);
+        if (!file) return send(res, 404, { error: 'Export abgelaufen – bitte erneut exportieren' });
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="${file.filename}"`,
+          'Content-Length': file.buffer.length,
+          'Cache-Control': 'no-store',
+        });
+        return res.end(file.buffer);
+      }
       // Gespeicherte Suchen, ausgeblendete und gesehene Angebote – pro Home-Assistant-Benutzer
       if (url.pathname === '/api/benutzer') {
         const id = userIdFrom(req);

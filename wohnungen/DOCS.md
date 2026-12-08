@@ -16,6 +16,13 @@ Ort oder PLZ eingeben, Mieten/Kaufen und Wohnung/Haus wählen, Filter setzen, **
 - **Gespeicherte Suchen**, ausgeblendete Angebote und die **NEU-Markierung** liegen ebenfalls auf dem
   Home-Assistant-Rechner, aber **pro Benutzer**: Jeder sieht seine eigenen – auf allen seinen Geräten,
   zuhause und unterwegs. Sie gehen nicht mehr verloren, wenn das iPhone Website-Daten aufräumt.
+- **Auswählen** (über der Ergebnisliste und in der Merkliste): Angebote antippen oder „Alle auswählen“. Danach unten:
+  - **Teilen** – alle ausgewählten Angebote als eine Nachricht (mit Preis, Größe, Adresse und Link) über das
+    Teilen-Menü des Handys, WhatsApp, E-Mail, SMS oder Kopieren.
+  - **Excel** – lädt eine Excel-Liste mit allen vorhandenen Daten: Portal, Titel, Preis, Fläche, Zimmer, €/m², PLZ,
+    Adresse, Anbieter, Datum, Merkmale, Beschreibung, Notiz, Link zum Angebot, Bild und Karte (Links klickbar,
+    Kopfzeile mit Filter).
+  - **Merken** / **Ausblenden** (in der Suche) bzw. **Entfernen** (in der Merkliste) für alle auf einmal.
 - „Alle 10 Min. aktualisieren“ funktioniert, solange die Seite offen ist.
 - Funktioniert auch in der Home-Assistant-App am Handy, von unterwegs genauso wie zuhause.
 

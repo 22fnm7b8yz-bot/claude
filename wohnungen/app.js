@@ -1,5 +1,5 @@
 // Oberfläche der Wohnungssuche: Formular, Trefferliste, Merkliste, gespeicherte Suchen.
-import { applyFilters, sortListings, pricePerSqm, ETAGEN } from './lib/common.js';
+import { applyFilters, sortListings, pricePerSqm, ETAGEN, shareText } from './lib/common.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -214,6 +214,7 @@ function render() {
   $('#results').innerHTML = list.length ? list.map((l) => card(l, median)).join('')
     : '<p class="card muted">Keine Treffer – Filter lockern oder Umkreis vergrößern.</p>';
   renderMorePortals(d.criteria);
+  if (sel.on && sel.scope === 'suche') updateSelbar();
 }
 
 function card(l, median) {
@@ -222,11 +223,13 @@ function card(l, median) {
   const cheap = median && ppm && ppm < median * 0.85;
   const date = l.published ? relTime(l.published) : l.publishedText;
   const also = (l.alsoOn || []).map((a) => `<a href="${esc(a.url)}" target="_blank" rel="noopener" class="tag src-${a.source}">auch bei ${esc(SOURCE_NAMES[a.source] || a.source)}</a>`).join('');
-  return `<article class="item card${hidden.has(l.id) ? ' is-hidden' : ''}" data-id="${esc(l.id)}">
+  const picked = sel.on && sel.ids.has(l.id);
+  return `<article class="item card${hidden.has(l.id) ? ' is-hidden' : ''}${picked ? ' selected' : ''}" data-id="${esc(l.id)}">
     <a class="thumb" href="${esc(l.url)}" target="_blank" rel="noopener">
       ${l.image ? `<img src="${esc(l.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'noimg',textContent:'🏠'}))">` : '<span class="noimg">🏠</span>'}
       <span class="tag src src-${l.source}">${esc(SOURCE_NAMES[l.source] || l.source)}</span>
       ${state.newIds.has(l.id) ? '<span class="badge new corner">NEU</span>' : ''}
+      <span class="check" aria-hidden="true"></span>
     </a>
     <div class="body">
       <div class="price">${l.price != null ? eur(l.price) : esc(l.priceText || 'Preis auf Anfrage')}
@@ -305,6 +308,182 @@ document.addEventListener('click', async (e) => {
   if (currentTab() === 'merkliste') renderFavs(); else render();
 });
 
+// ---------- Mehrfachauswahl: Teilen, Excel, Merken, Ausblenden, Entfernen ----------
+const sel = { on: false, scope: 'suche', ids: new Set() };
+
+function selectableListings() {
+  return sel.scope === 'merkliste'
+    ? Object.values(favs).sort((a, b) => b.addedAt.localeCompare(a.addedAt)).map((f) => f.listing)
+    : visibleListings();
+}
+function selectedListings() {
+  const out = new Map(); // jedes Angebot nur einmal, auch wenn es doppelt in der Liste steht
+  for (const l of selectableListings()) if (sel.ids.has(l.id) && !out.has(l.id)) out.set(l.id, l);
+  return [...out.values()];
+}
+
+function startSelect(scope) {
+  Object.assign(sel, { on: true, scope, ids: new Set() });
+  document.body.classList.add('selecting');
+  document.querySelectorAll('#selbar [data-scope]').forEach((b) => { b.hidden = b.dataset.scope !== scope; });
+  $('#selbar').hidden = false;
+  updateSelbar();
+  document.querySelectorAll('.item.selected').forEach((el) => el.classList.remove('selected'));
+}
+
+function endSelect() {
+  sel.on = false;
+  sel.ids.clear();
+  document.body.classList.remove('selecting');
+  $('#selbar').hidden = true;
+  document.querySelectorAll('.item.selected').forEach((el) => el.classList.remove('selected'));
+}
+
+function updateSelbar() {
+  const all = new Set(selectableListings().map((l) => l.id));
+  for (const id of [...sel.ids]) if (!all.has(id)) sel.ids.delete(id); // weggefilterte nicht mitzählen
+  const n = sel.ids.size;
+  $('#sel-count').textContent = n ? `${n} ausgewählt` : 'Angebote antippen';
+  $('#sel-all').textContent = n && n === all.size ? 'Keine auswählen' : 'Alle auswählen';
+  document.querySelectorAll('#selbar [data-sel]').forEach((b) => { b.disabled = !n; });
+}
+
+document.querySelectorAll('.select-btn').forEach((b) => b.addEventListener('click', () => startSelect(b.dataset.select)));
+$('#sel-done').onclick = endSelect;
+$('#sel-all').onclick = () => {
+  const all = selectableListings();
+  const none = all.length > 0 && all.every((l) => sel.ids.has(l.id));
+  sel.ids = new Set(none ? [] : all.map((l) => l.id));
+  document.querySelectorAll('.item[data-id]').forEach((el) => el.classList.toggle('selected', sel.ids.has(el.dataset.id)));
+  updateSelbar();
+};
+
+// Im Auswahlmodus markiert ein Tippen auf die Karte, statt Links oder Knöpfe auszulösen
+document.addEventListener('click', (e) => {
+  if (!sel.on) return;
+  const item = e.target.closest('.item[data-id]');
+  if (!item || !item.closest(sel.scope === 'merkliste' ? '#favs' : '#results')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const id = item.dataset.id;
+  sel.ids.has(id) ? sel.ids.delete(id) : sel.ids.add(id);
+  item.classList.toggle('selected', sel.ids.has(id));
+  updateSelbar();
+}, true);
+
+let toastTimer = null;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // ohne HTTPS (z. B. http://homeassistant.local) gibt es keine Zwischenablage-API
+    const ta = Object.assign(document.createElement('textarea'), { value: text, readOnly: true });
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  }
+}
+
+async function shareSelected() {
+  const list = selectedListings();
+  const text = shareText(list);
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: `${list.length} Angebote`, text });
+      return;
+    } catch (e) {
+      if (e.name === 'AbortError') return; // vom Benutzer abgebrochen
+      // z. B. in der Home-Assistant-Ansicht nicht erlaubt → eigene Auswahl zeigen
+    }
+  }
+  const d = $('#dialog');
+  const enc = encodeURIComponent(text);
+  d.innerHTML = `<form method="dialog" class="share">
+      <p><b>${list.length} Angebot${list.length === 1 ? '' : 'e'} teilen</b></p>
+      <textarea readonly rows="7">${esc(text)}</textarea>
+      <div class="share-targets">
+        <button type="button" data-share="copy">📋<span>Kopieren</span></button>
+        <a href="https://wa.me/?text=${enc}" target="_blank" rel="noopener">💬<span>WhatsApp</span></a>
+        <a href="mailto:?subject=${encodeURIComponent(`${list.length} Wohnungsangebote`)}&body=${enc}">✉️<span>E-Mail</span></a>
+        <a href="sms:?&body=${enc}">💭<span>SMS</span></a>
+      </div>
+      <div class="btns"><button value="ok" class="primary">Fertig</button></div>
+    </form>`;
+  d.querySelector('[data-share=copy]').onclick = async (ev) => {
+    const btn = ev.currentTarget;
+    const ok = await copyText(text);
+    btn.querySelector('span').textContent = ok ? 'Kopiert ✓' : 'Nicht möglich';
+  };
+  d.showModal();
+}
+
+async function exportSelected() {
+  const list = selectedListings();
+  try {
+    const res = await fetch('api/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: list.map((l) => ({ listing: l, fav: favs[l.id] ? { addedBy: favs[l.id].addedBy, note: favs[l.id].note } : undefined })) }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    const a = Object.assign(document.createElement('a'), { href: data.url, download: data.filename });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    const d = $('#dialog');
+    d.innerHTML = `<form method="dialog"><p><b>Excel-Liste ist fertig</b><br>${data.count} Angebote mit allen Daten, Links und Notizen.</p>
+      <p class="small"><a href="${esc(data.url)}" download="${esc(data.filename)}" target="_blank">Startet der Download nicht? Hier tippen.</a></p>
+      <div class="btns"><button value="ok" class="primary">OK</button></div></form>`;
+    d.showModal();
+  } catch (e) {
+    await ask(`Excel-Liste konnte nicht erstellt werden: ${e.message}`);
+  }
+}
+
+async function favSelected(add) {
+  const list = selectedListings();
+  if (!add && !(await ask(`${list.length} Angebot${list.length === 1 ? '' : 'e'} aus der gemeinsamen Merkliste entfernen?`, null, 'Entfernen'))) return;
+  const todo = [...new Map(list.filter((l) => !add || !favs[l.id]).map((l) => [l.id, l])).values()];
+  let n = 0;
+  for (const l of todo) {
+    if (todo.length > 5) toast(`${add ? 'Merke' : 'Entferne'} … ${n + 1} von ${todo.length}`);
+    if (await favApi(add ? 'PUT' : 'DELETE', l.id, add ? { listing: l } : undefined)) n++;
+    else break;
+  }
+  updateFavCount();
+  endSelect();
+  if (currentTab() === 'merkliste') renderFavs(); else render();
+  toast(add ? `${n} Angebot${n === 1 ? '' : 'e'} gemerkt` : `${n} entfernt`);
+}
+
+function hideSelected() {
+  const list = selectedListings();
+  list.forEach((l) => hidden.add(l.id));
+  persist();
+  endSelect();
+  render();
+  toast(`${list.length} ausgeblendet – über „ausgeblendete“ wieder sichtbar`);
+}
+
+$('#selbar').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sel]');
+  if (!b || b.disabled) return;
+  ({ share: shareSelected, excel: exportSelected, fav: () => favSelected(true), unfav: () => favSelected(false), hide: hideSelected })[b.dataset.sel]();
+});
+
 // ---------- Gemeinsame Merkliste (liegt auf dem Server) ----------
 async function favApi(method, id, body) {
   try {
@@ -355,9 +534,11 @@ function updateFavCount() {
 
 function renderFavs() {
   const items = Object.values(favs).sort((a, b) => b.addedAt.localeCompare(a.addedAt));
+  $('#fav-toolbar').hidden = !items.length;
   $('#favs').innerHTML = (items.length
-    ? '<p class="muted small grid-note">Die Merkliste ist gemeinsam – alle sehen dieselben Einträge und Notizen.</p>' + items.map((f) => card(f.listing)).join('')
+    ? items.map((f) => card(f.listing)).join('')
     : '<p class="card muted">Noch nichts gemerkt. In der Suche bei einem Angebot auf „☆ merken“ tippen – die Merkliste ist für alle gemeinsam.</p>');
+  if (sel.on && sel.scope === 'merkliste') updateSelbar();
 }
 
 // ---------- Gespeicherte Suchen ----------
@@ -443,6 +624,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) docu
 // ---------- Navigation ----------
 function currentTab() { return (location.hash || '#suche').slice(1); }
 function showTab() {
+  if (sel.on && sel.scope !== currentTab()) endSelect();
   const tab = ['suche', 'merkliste', 'suchen'].includes(currentTab()) ? currentTab() : 'suche';
   for (const t of ['suche', 'merkliste', 'suchen']) $(`#tab-${t}`).hidden = t !== tab;
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));

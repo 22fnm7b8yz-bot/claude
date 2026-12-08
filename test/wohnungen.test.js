@@ -380,3 +380,121 @@ test('Benutzerdaten: HTTP-Schnittstelle trennt Benutzer', async () => {
     server.close();
   }
 });
+
+// ---------- Mehrfachauswahl: Excel-Export und Teilen ----------
+import { inflateRawSync } from 'node:zlib';
+import { crc32, colName, excelDate, buildXlsx } from '../wohnungen/lib/xlsx.js';
+import { listingsToRows, exportXlsx, berlinWallTime, COLUMNS, createExportStore } from '../wohnungen/lib/export.js';
+import { shareText } from '../wohnungen/lib/common.js';
+
+// Dateien aus einem ZIP lesen (nur so viel, wie unser eigener Schreiber erzeugt)
+function unzip(buf) {
+  const out = {};
+  let i = 0;
+  while (buf.readUInt32LE(i) === 0x04034b50) {
+    const size = buf.readUInt32LE(i + 18);
+    const nameLen = buf.readUInt16LE(i + 26);
+    const name = buf.subarray(i + 30, i + 30 + nameLen).toString();
+    const data = inflateRawSync(buf.subarray(i + 30 + nameLen, i + 30 + nameLen + size));
+    assert.equal(crc32(data), buf.readUInt32LE(i + 14), `CRC ${name}`);
+    out[name] = data.toString();
+    i += 30 + nameLen + size;
+  }
+  return out;
+}
+
+const L1 = {
+  id: 'immoscout:1', source: 'immoscout', angebot: 'miete', objekt: 'wohnung', title: 'Altbau <schön> & hell',
+  url: 'https://www.immobilienscout24.de/expose/1', price: 900, priceText: '900 €', area: 75, rooms: 3,
+  address: 'Musterstr. 1, 04109 Leipzig', lat: 51.34, lon: 12.37, published: '2026-07-01T10:00:00Z', private: true,
+  description: 'Mit Balkon', alsoOn: [{ source: 'kleinanzeigen', url: 'https://www.kleinanzeigen.de/s-anzeige/x/2' }],
+};
+
+test('xlsx: Hilfsfunktionen', () => {
+  assert.equal(crc32(Buffer.from('123456789')), 0xcbf43926);
+  assert.deepEqual([0, 25, 26, 51, 52, 701, 702].map(colName), ['A', 'Z', 'AA', 'AZ', 'BA', 'ZZ', 'AAA']);
+  assert.equal(excelDate(new Date(Date.UTC(1900, 0, 1))), 2);
+  assert.equal(excelDate(new Date(Date.UTC(2026, 0, 1, 12))), 46023.5);
+});
+
+test('xlsx: gültiges Archiv mit Text, Zahlen, Links und Sonderzeichen', () => {
+  const files = unzip(buildXlsx({
+    sheetName: 'Test',
+    columns: [{ header: 'Text' }, { header: 'Preis', type: 'eur' }, { header: 'Link', type: 'link' }],
+    rows: [['a & <b> \u0001ü', 1234, 'https://example.org/?a=1&b=2'], [null, NaN, '']],
+  }));
+  for (const f of ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/styles.xml', 'xl/worksheets/sheet1.xml']) assert.ok(files[f], f);
+  const sheet = files['xl/worksheets/sheet1.xml'];
+  assert.match(sheet, /a &amp; &lt;b&gt; ü/);
+  assert.doesNotMatch(sheet, /\u0001/);
+  assert.match(sheet, /<c r="B2" s="2"><v>1234<\/v><\/c>/);
+  assert.match(sheet, /<hyperlink ref="C2" r:id="rId1"\/>/);
+  assert.match(files['xl/worksheets/_rels/sheet1.xml.rels'], /Target="https:\/\/example.org\/\?a=1&amp;b=2"/);
+  assert.match(sheet, /<row r="3"><\/row>/); // leere Werte = leere Zellen
+  assert.match(sheet, /<autoFilter ref="A1:C3"\/>/);
+});
+
+test('Export: Zeilen enthalten alle Daten', () => {
+  const rows = listingsToRows([{ listing: L1, fav: { addedBy: 'Anna', note: 'anrufen' } }, null, { title: '' }, { ...L1, id: 'immoscout:2', angebot: 'kauf', objekt: 'haus' }]);
+  assert.equal(rows.length, 2);
+  const r = Object.fromEntries(COLUMNS.map((c, i) => [c.header, rows[0][i]]));
+  assert.equal(r['Nr.'], 1);
+  assert.equal(r.Portal, 'ImmoScout24');
+  assert.equal(r.Angebot, 'Miete');
+  assert.equal(r.Preis, 900);
+  assert.equal(r['€/m²'], 12);
+  assert.equal(r.PLZ, '04109');
+  assert.equal(r.Privat, 'ja');
+  assert.equal(r['Auch bei'], 'Kleinanzeigen');
+  assert.equal(r.Beschreibung, 'Mit Balkon');
+  assert.equal(r['Gemerkt von'], 'Anna');
+  assert.equal(r.Notiz, 'anrufen');
+  assert.match(r.Karte, /mlat=51.34/);
+  assert.deepEqual(r['Veröffentlicht'], new Date(Date.UTC(2026, 6, 1, 12, 0))); // Sommerzeit: 10 Uhr UTC = 12 Uhr Berlin
+  assert.deepEqual([rows[1][3], rows[1][4]], ['Kauf', 'Haus']);
+  assert.equal(berlinWallTime('quatsch'), null);
+  assert.ok(unzip(exportXlsx([L1]))['xl/worksheets/sheet1.xml'].includes('Altbau &lt;schön&gt; &amp; hell'));
+});
+
+test('Teilen: Text mit allen Angeboten', () => {
+  const text = shareText([L1, { ...L1, id: 'x:2', angebot: 'kauf', title: 'Zweite', price: 250000, url: 'https://e.org/2' }]);
+  assert.match(text, /^🏠 2 Wohnungen/);
+  assert.match(text, /1\. Altbau <schön> & hell\n.*900 €\/Monat · 75 m² · 3 Zi\./);
+  assert.match(text, /2\. Zweite\n.*250\.000 €(?!\/Monat)/);
+  assert.match(text, /https:\/\/www.immobilienscout24.de\/expose\/1/);
+  assert.match(shareText([{ ...L1, objekt: 'haus' }]), /^🏠 1 Haus/);
+});
+
+test('Export: Ablage vergisst alte Dateien', async () => {
+  const store = createExportStore({ ttlMs: 30, max: 2 });
+  const a = store.add(Buffer.from('a'), 'a.xlsx');
+  const b = store.add(Buffer.from('b'), 'b.xlsx');
+  store.add(Buffer.from('c'), 'c.xlsx');
+  assert.equal(store.get(a), null); // höchstens 2
+  assert.equal(store.get(b).filename, 'b.xlsx');
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(store.get(b), null); // abgelaufen
+});
+
+test('Export: HTTP-Schnittstelle', async () => {
+  const server = createServer({ merkliste: createMerkliste(await tmpFile()) }).listen(0);
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  try {
+    const post = await fetch(`${base}api/export`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [{ listing: L1 }] }) });
+    assert.equal(post.status, 200);
+    const info = await post.json();
+    assert.equal(info.count, 1);
+    assert.match(info.url, /^api\/export\/[0-9a-f-]{36}$/); // relativ, wegen Home-Assistant-Ingress
+    const file = await fetch(base + info.url);
+    assert.equal(file.status, 200);
+    assert.match(file.headers.get('content-type'), /spreadsheetml/);
+    assert.match(file.headers.get('content-disposition'), /attachment; filename="wohnungen-\d{4}-\d{2}-\d{2}\.xlsx"/);
+    assert.ok(unzip(Buffer.from(await file.arrayBuffer()))['xl/worksheets/sheet1.xml'].includes('Musterstr. 1'));
+    assert.equal((await fetch(`${base}api/export/00000000-0000-0000-0000-000000000000`)).status, 404);
+    const empty = await fetch(`${base}api/export`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [] }) });
+    assert.equal(empty.status, 400);
+  } finally {
+    server.close();
+  }
+});
