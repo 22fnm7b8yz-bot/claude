@@ -41,6 +41,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; }
 body {
   background: var(--bg);
@@ -156,7 +157,7 @@ pre.sheet .ch { color: var(--accent); font-weight: 600; }
 .fb-controls { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center; }
 .fb-chords { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .fb-chords .chip { font-weight: 600; font-size: 14px; padding: 5px 12px; }
-.fb-chords .chip.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.fb-chords .chip.on, .sc-roots .chip.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .fb-options { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); cursor: pointer; }
 .check input { accent-color: var(--accent); width: 16px; height: 16px; }
@@ -184,6 +185,25 @@ pre.sheet .ch { color: var(--accent); font-weight: 600; }
 .card .name { cursor: pointer; }
 .card .name:hover { color: var(--accent); }
 
+/* Tonleitern */
+.sc-controls { display: grid; gap: 10px; }
+.sc-pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sc-pick select { font: inherit; font-weight: 500; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; min-width: 0; max-width: 100%; }
+.sc-pick select:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sc-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.sc-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.sc-panel h3 { margin: 0; font: 700 13px/1 var(--font-body); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.sc-name { font: 800 24px/1.1 var(--font-display); letter-spacing: -0.01em; text-wrap: balance; }
+.sc-piano .diagram { max-width: 420px; }
+.sc-chords { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; }
+.sc-chord { display: flex; align-items: center; gap: 6px; }
+.sc-chord .roman { font: 600 13px var(--font-mono); color: var(--muted); min-width: 38px; }
+.sc-chord .chip { font-weight: 600; color: var(--ink); }
+.sc-chord .chip.quiet { font-weight: 500; color: var(--muted); }
+#sc-play.playing { animation: pulse .6s ease; border-color: var(--accent); color: var(--accent); }
+@media (max-width: 820px) { .sc-main { grid-template-columns: 1fr; } }
+
 /* SVG-Farben */
 .g-line { stroke: var(--muted); }
 .g-nut { stroke: var(--ink); }
@@ -194,7 +214,8 @@ pre.sheet .ch { color: var(--accent); font-weight: 600; }
 .g-label { fill: var(--muted); font: 500 10px var(--font-body); }
 .k-white { fill: var(--key-white); stroke: var(--line); }
 .k-black { fill: var(--key-black); }
-.k-on { fill: var(--ink); }
+.k-on { fill: var(--key-black); }
+.k-on.k-on-black { fill: var(--key-white); }
 .k-on-root { fill: var(--accent); }
 .k-bass { fill: var(--muted); }
 
@@ -319,6 +340,44 @@ pre.sheet .ch { color: var(--accent); font-weight: 600; }
       </div>
     </div>
     <div class="fb-scroll" id="fb-board"></div>
+  </section>
+
+  <section class="fb" aria-labelledby="scales-title">
+    <div class="cards-head">
+      <h2 id="scales-title">Tonleitern</h2>
+      <p id="sc-sub"></p>
+    </div>
+    <div class="sc-controls">
+      <div class="fb-chords" id="sc-roots" role="group" aria-label="Grundton"></div>
+      <div class="sc-pick">
+        <label for="sc-scale" class="sr">Tonleiter</label>
+        <select id="sc-scale"></select>
+        <button type="button" class="chip strong" id="sc-song" hidden></button>
+      </div>
+    </div>
+    <div class="sc-main">
+      <div class="sc-panel">
+        <div class="card-top">
+          <div class="sc-name" id="sc-name"></div>
+          <button class="play" id="sc-play" type="button" title="Tonleiter anhören"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9-5.5z" fill="currentColor"/></svg></button>
+        </div>
+        <div class="notes" id="sc-notes"></div>
+        <div id="sc-piano" class="sc-piano"></div>
+        <div class="hint" id="sc-steps"></div>
+      </div>
+      <div class="sc-panel" id="sc-chords-wrap">
+        <h3>Leitereigene Akkorde</h3>
+        <div class="sc-chords" id="sc-chords"></div>
+        <div class="hint">Dreiklang und Vierklang je Stufe · Antippen spielt den Akkord</div>
+      </div>
+    </div>
+    <div class="fb-options">
+      <div class="seg" role="radiogroup" aria-label="Beschriftung auf dem Griffbrett">
+        <label><input type="radio" name="sc-labels" id="sc-lab-names" value="names" checked><span>Tonnamen</span></label>
+        <label><input type="radio" name="sc-labels" id="sc-lab-int" value="intervals"><span>Stufen</span></label>
+      </div>
+    </div>
+    <div class="fb-scroll" id="sc-board"></div>
   </section>
 </div>
 <div class="toast" id="toast" hidden></div>

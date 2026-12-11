@@ -1,5 +1,5 @@
 import {
-  transposeText, extractChords, transposeChord, chordNotes, guitarChord, isChordLine, GUITAR_TUNING, noteName,
+  transposeText, extractChords, transposeChord, chordNotes, guitarChord, isChordLine, GUITAR_TUNING, noteName, SCALES, scaleNotes, diatonicChords, parseChord,
 } from './chords.js';
 
 const $ = (id) => document.getElementById(id);
@@ -23,7 +23,7 @@ und jeder Griff bleibt, wo er stand.`,
 };
 
 let lastPairs = [];
-const state = { fbChord: '', fbLabels: 'names', fbShape: true, title: '', text: PRESETS.lied, offset: 0, instrument: 'guitar', notation: 'de', spelling: 'auto' };
+const state = { scRoot: null, scScale: 'major', scLabels: 'names', fbChord: '', fbLabels: 'names', fbShape: true, title: '', text: PRESETS.lied, offset: 0, instrument: 'guitar', notation: 'de', spelling: 'auto' };
 try {
   Object.assign(state, JSON.parse(localStorage.getItem(STORE) || '{}'));
 } catch { /* ohne Speicher weiter */ }
@@ -88,13 +88,13 @@ function guitarSvg(g) {
 function pianoSvg(info) {
   // Enge Lage ab dem Grundton, Basston (Slash-Akkord) darunter
   const pcs = [...new Set(info.notes.map((n) => n.pc))];
-  const positions = [];
+  const positions = info.positions ? [...info.positions] : [];
   let r = info.root;
   if (info.bass && info.bass.pc !== info.root) {
     positions.push({ pos: info.bass.pc, bass: true });
     r = info.bass.pc + mod12(info.root - info.bass.pc);
   }
-  for (const pc of pcs) positions.push({ pos: r + mod12(pc - info.root), root: pc === info.root });
+  if (!info.positions) for (const pc of pcs) positions.push({ pos: r + mod12(pc - info.root), root: pc === info.root });
   positions.sort((a, b) => a.pos - b.pos);
   const lo = Math.floor(positions[0].pos / 12) * 12;
   const hi = Math.ceil((positions[positions.length - 1].pos + 1) / 12) * 12;
@@ -121,7 +121,7 @@ function pianoSvg(info) {
     } else if (blackIdx.includes(pc)) {
       const bx = keyX[n - 1] + ww - 4.5;
       blacks.push(`<rect class="k-black" x="${bx}" y="0" width="9" height="37" rx="1.5"/>`);
-      if (cls) blacks.push(`<circle class="${cls}" cx="${bx + 4.5}" cy="29" r="3.6" style="stroke:var(--key-white);stroke-width:1"/>`);
+      if (cls) blacks.push(`<circle class="${cls}${cls === 'k-on' ? ' k-on-black' : ''}" cx="${bx + 4.5}" cy="29" r="3.6" style="stroke:var(--key-white);stroke-width:1"/>`);
     }
   }
   const p = { midi: positions.map((x) => 48 + x.pos) };
@@ -136,8 +136,8 @@ const FRETS = 15;
 const STRING_NAMES = ['E', 'A', 'D', 'G', 'H', 'e'];
 
 function fretboardSvg({ info, shape, labels, o }) {
-  const fw = 50; const nutX = 46; const top = 22; const sh = 26;
-  const X = (f) => (f === 0 ? 24 : nutX + (f - 0.5) * fw);
+  const fw = 50; const nutX = 58; const top = 22; const sh = 26;
+  const X = (f) => (f === 0 ? 34 : nutX + (f - 0.5) * fw);
   const Y = (s) => top + (5 - s) * sh; // hohe e-Saite oben, wie in Tabulatur
   const width = nutX + FRETS * fw + 12;
   const height = top + 5 * sh + 34;
@@ -152,7 +152,7 @@ function fretboardSvg({ info, shape, labels, o }) {
   parts.push(`<line class="g-nut" x1="${nutX}" x2="${nutX}" y1="${top - 1}" y2="${top + 5 * sh + 1}" stroke-width="5"/>`);
   for (let s = 0; s < 6; s++) {
     parts.push(`<line class="g-line" x1="${nutX}" x2="${width - 12}" y1="${Y(s)}" y2="${Y(s)}" stroke-width="${1 + (5 - s) * 0.3}"/>`);
-    parts.push(`<text class="g-label" x="6" y="${Y(s) + 3.5}">${STRING_NAMES[s]}</text>`);
+    parts.push(`<text class="g-label" x="4" y="${Y(s) + 3.5}">${STRING_NAMES[s]}</text>`);
   }
   const chordPcs = new Map((info?.notes || []).map((n) => [n.pc, n]));
   if (info?.bass && !chordPcs.has(info.bass.pc)) chordPcs.set(info.bass.pc, { pc: info.bass.pc, name: info.bass.name, label: 'B', interval: -1 });
@@ -191,6 +191,81 @@ function renderFretboard(pairs) {
   $('fb-sub').textContent = info
     ? `Alle Töne von ${sel} bis zum ${FRETS}. Bund: ${info.notes.map((n) => n.name).join(' ')}${shape ? ' · Umrandet: der Griff von oben' : ''}`
     : `Alle Töne bis zum ${FRETS}. Bund · Tippe auf einen Ton zum Anhören`;
+}
+
+// ---------- Tonleitern ----------
+
+const scaleById = (id) => SCALES.find((x) => x.id === id) || SCALES[0];
+
+// Tonart des Lieds grob schätzen: erster Akkord = Grundton, Moll oder Dur
+function songKey(pairs) {
+  const c = pairs[0] && parseChord(pairs[0].to, opts());
+  if (!c) return null;
+  const minor = /^m(?!aj)/.test(c.suffix);
+  return { root: c.root, scale: minor ? 'minor' : 'major' };
+}
+
+function scaleMidi(root, steps) {
+  const base = state.instrument === 'guitar' ? 45 + mod12(root - 9) : 48 + root;
+  return [...steps, 12].map((iv) => base + iv);
+}
+
+function chordMidi(name) {
+  const o = opts();
+  if (state.instrument === 'guitar') {
+    const g = guitarChord(name, o);
+    if (g) return g.frets.map((f, s) => (f == null ? null : GUITAR_TUNING[s] + f)).filter((m) => m != null);
+  }
+  const info = chordNotes(name, o);
+  return info ? info.notes.map((n) => 48 + info.root + (n.interval % 12) + (n.interval >= 12 ? 12 : 0)) : [];
+}
+
+function renderScales(pairs) {
+  const o = opts();
+  const key = songKey(pairs);
+  if (state.scRoot == null) {
+    state.scRoot = key ? key.root : 0;
+    if (key) state.scScale = key.scale;
+  }
+  const scale = scaleById(state.scScale);
+  const root = state.scRoot;
+  // Grundton-Auswahl
+  $('sc-roots').innerHTML = Array.from({ length: 12 }, (_, pc) => {
+    const n = noteName(pc, { ...o, minor: !!scale.minor });
+    return `<button type="button" class="chip${pc === root ? ' on' : ''}" data-root="${pc}" aria-pressed="${pc === root}">${esc(n)}</button>`;
+  }).join('');
+  const sel = $('sc-scale');
+  if (!sel.options.length) {
+    const groups = [...new Set(SCALES.map((x) => x.group))];
+    sel.innerHTML = groups.map((g) => `<optgroup label="${esc(g)}">${SCALES.filter((x) => x.group === g).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</optgroup>`).join('');
+  }
+  sel.value = scale.id;
+  const songBtn = $('sc-song');
+  songBtn.hidden = !key;
+  if (key) songBtn.textContent = `Tonart des Lieds: ${noteName(key.root, { ...o, minor: key.scale === 'minor' })}-${key.scale === 'minor' ? 'Moll' : 'Dur'}`;
+
+  const notes = scaleNotes(root, scale.id, o);
+  const title = `${notes[0].name} ${scale.name}`;
+  $('sc-name').textContent = title;
+  $('sc-play').setAttribute('aria-label', `${title} anhören`);
+  $('sc-play').dataset.midi = scaleMidi(root, scale.steps).join(',');
+  $('sc-notes').innerHTML = notes.map((n) => `<span class="note${n.interval === 0 ? ' root' : ''}">${esc(n.name)}<small>${n.label}</small></span>`).join('');
+  const steps = scale.steps.slice(1).concat(12).map((iv, i) => iv - scale.steps[i]);
+  $('sc-steps').textContent = `Schritte: ${steps.map((d) => (d === 1 ? 'H' : d === 2 ? 'G' : d === 3 ? '1½' : d)).join(' – ')}  (H = Halbton, G = Ganzton)`;
+  const positions = [...scale.steps, 12].map((iv) => ({ pos: root + iv, root: iv % 12 === 0 }));
+  $('sc-piano').innerHTML = pianoSvg({ root, notes, positions }).svg;
+
+  const chords = diatonicChords(root, scale.id, o);
+  $('sc-chords-wrap').hidden = !chords.length;
+  $('sc-chords').innerHTML = chords.map((c) => `<div class="sc-chord">
+      <span class="roman">${esc(c.roman)}</span>
+      <button type="button" class="chip" data-chord="${esc(c.triad)}">${esc(c.triad)}</button>
+      ${c.seventh ? `<button type="button" class="chip quiet" data-chord="${esc(c.seventh)}">${esc(c.seventh)}</button>` : ''}
+    </div>`).join('');
+
+  document.querySelectorAll('input[name="sc-labels"]').forEach((r) => { r.checked = r.value === state.scLabels; });
+  $('sc-board').innerHTML = fretboardSvg({ info: { notes, bass: null }, shape: null, labels: state.scLabels, o });
+  $('sc-sub').textContent = `${notes.length} Töne · ${scale.group}`;
 }
 
 function renderCards(pairs) {
@@ -256,6 +331,7 @@ function render() {
   lastPairs = pairs;
   renderCards(pairs);
   renderFretboard(pairs);
+  renderScales(pairs);
 
   $('offset').textContent = n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0';
   $('offset-unit').textContent = Math.abs(n) === 1 ? 'Halbton' : 'Halbtöne';
@@ -276,12 +352,13 @@ function render() {
 // Das funktioniert auch dort, wo Web Audio stumm bleibt (z. B. iPhone mit Lautlos-Schalter).
 const RATE = 22050;
 
-function synth(midi, guitar) {
-  const len = Math.floor(RATE * (guitar ? 2.2 : 2.6));
+function synth(midi, guitar, gap) {
+  const step = gap ?? (guitar ? 0.04 : 0);
+  const len = Math.floor(RATE * ((guitar ? 2.2 : 2.6) + step * (midi.length - 1)));
   const out = new Float32Array(len);
   midi.forEach((m, i) => {
     const f = 440 * 2 ** ((m - 69) / 12);
-    const start = Math.floor(i * (guitar ? 0.04 : 0) * RATE);
+    const start = Math.floor(i * step * RATE);
     if (guitar) {
       // Karplus-Strong: gezupfte Saite
       const n = Math.max(2, Math.round(RATE / f));
@@ -341,13 +418,13 @@ function playWebAudio(samples) {
   src.start();
 }
 
-function play(midi) {
+function play(midi, { gap } = {}) {
   if (!midi.length) return Promise.resolve(false);
   const guitar = state.instrument === 'guitar';
-  const key = (guitar ? 'g' : 'p') + midi.join(',');
+  const key = (guitar ? 'g' : 'p') + (gap ?? '') + ':' + midi.join(',');
   let s = sounds.get(key);
   if (!s) {
-    const samples = synth(midi, guitar);
+    const samples = synth(midi, guitar, gap);
     s = { samples, uri: wavDataUri(samples) };
     sounds.set(key, s);
   }
@@ -744,6 +821,33 @@ $('cards').addEventListener('click', (e) => {
   render();
   $('fretboard-title').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 });
+
+$('sc-roots').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-root]');
+  if (!b) return;
+  state.scRoot = Number(b.dataset.root);
+  render();
+});
+$('sc-scale').addEventListener('change', (e) => { state.scScale = e.target.value; render(); });
+$('sc-song').addEventListener('click', () => {
+  const key = songKey(lastPairs);
+  if (!key) return;
+  state.scRoot = key.root;
+  state.scScale = key.scale;
+  render();
+});
+document.querySelectorAll('input[name="sc-labels"]').forEach((r) => r.addEventListener('change', () => { state.scLabels = r.value; render(); }));
+$('sc-play').addEventListener('click', () => {
+  const b = $('sc-play');
+  b.classList.remove('playing'); void b.offsetWidth; b.classList.add('playing');
+  play(b.dataset.midi.split(',').map(Number), { gap: 0.3 }).then((ok) => { if (!ok) toast('Ton wird hier blockiert – Lautstärke und Lautlos-Schalter prüfen'); });
+});
+$('sc-chords').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-chord]');
+  if (b) play(chordMidi(b.dataset.chord));
+});
+$('sc-board').addEventListener('click', playDot);
+$('sc-board').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); playDot(e); } });
 
 render();
 fit();

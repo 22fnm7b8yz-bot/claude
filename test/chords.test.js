@@ -57,3 +57,27 @@ test('findet Gitarrengriffe', () => {
   assert.deepEqual(guitarChord('Am/G').frets, [3, 0, 2, 2, 1, 0]);
   assert.deepEqual(guitarChord('G/H').frets, [null, 2, 0, 0, 0, 3]);
 });
+
+import { scaleNotes, diatonicChords } from '../akkorde/chords.js';
+
+test('benennt Tonleitern richtig', () => {
+  const n = (r, id, o) => scaleNotes(r, id, o).map((x) => x.name).join(' ');
+  assert.equal(n(0, 'major'), 'C D E F G A H');
+  assert.equal(n(5, 'major'), 'F G A B C D E');
+  assert.equal(n(5, 'major', { german: false }), 'F G A Bb C D E');
+  assert.equal(n(9, 'minor'), 'A H C D E F G');
+  assert.equal(n(8, 'harmonic'), 'G# A# H C# D# E F##');
+  assert.equal(n(3, 'major'), 'Eb F G Ab B C D');
+  assert.equal(n(9, 'penta-minor'), 'A C D E G');
+  assert.equal(n(9, 'blues'), 'A C D Eb E G');
+  assert.equal(n(7, 'mixolydian'), 'G A H C D E F');
+});
+
+test('findet leitereigene Akkorde', () => {
+  const c = diatonicChords(0, 'major');
+  assert.deepEqual(c.map((x) => x.triad), ['C', 'Dm', 'Em', 'F', 'G', 'Am', 'Hdim']);
+  assert.deepEqual(c.map((x) => x.roman), ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°']);
+  assert.deepEqual(c.map((x) => x.seventh), ['Cmaj7', 'Dm7', 'Em7', 'Fmaj7', 'G7', 'Am7', 'Hm7b5']);
+  assert.deepEqual(diatonicChords(9, 'harmonic').map((x) => x.triad), ['Am', 'Hdim', 'Caug', 'Dm', 'E', 'F', 'G#dim']);
+  assert.deepEqual(diatonicChords(0, 'penta-major'), []);
+});

@@ -401,3 +401,105 @@ export function guitarChord(text, opts = {}) {
   }
   return { ...best, simplified, bassPlaced };
 }
+
+// ---------- Tonleitern ----------
+
+/** Gängige Tonleitern: Halbtonschritte ab dem Grundton und Stufenbezeichnungen. */
+export const SCALES = [
+  { id: 'major', name: 'Dur (Ionisch)', group: 'Dur & Moll', steps: [0, 2, 4, 5, 7, 9, 11] },
+  { id: 'minor', name: 'Natürliches Moll (Äolisch)', group: 'Dur & Moll', steps: [0, 2, 3, 5, 7, 8, 10], minor: true },
+  { id: 'harmonic', name: 'Harmonisch Moll', group: 'Dur & Moll', steps: [0, 2, 3, 5, 7, 8, 11], minor: true },
+  { id: 'melodic', name: 'Melodisch Moll (Jazz)', group: 'Dur & Moll', steps: [0, 2, 3, 5, 7, 9, 11], minor: true },
+  { id: 'penta-major', name: 'Dur-Pentatonik', group: 'Pentatonik & Blues', steps: [0, 2, 4, 7, 9] },
+  { id: 'penta-minor', name: 'Moll-Pentatonik', group: 'Pentatonik & Blues', steps: [0, 3, 5, 7, 10], minor: true },
+  { id: 'blues', name: 'Blues-Tonleiter', group: 'Pentatonik & Blues', steps: [0, 3, 5, 6, 7, 10], minor: true },
+  { id: 'blues-major', name: 'Dur-Blues', group: 'Pentatonik & Blues', steps: [0, 2, 3, 4, 7, 9] },
+  { id: 'dorian', name: 'Dorisch', group: 'Kirchentonarten', steps: [0, 2, 3, 5, 7, 9, 10], minor: true },
+  { id: 'phrygian', name: 'Phrygisch', group: 'Kirchentonarten', steps: [0, 1, 3, 5, 7, 8, 10], minor: true },
+  { id: 'lydian', name: 'Lydisch', group: 'Kirchentonarten', steps: [0, 2, 4, 6, 7, 9, 11] },
+  { id: 'mixolydian', name: 'Mixolydisch', group: 'Kirchentonarten', steps: [0, 2, 4, 5, 7, 9, 10] },
+  { id: 'locrian', name: 'Lokrisch', group: 'Kirchentonarten', steps: [0, 1, 3, 5, 6, 8, 10], minor: true },
+  { id: 'phrygian-dominant', name: 'Phrygisch-Dominant (Spanisch)', group: 'Weitere', steps: [0, 1, 4, 5, 7, 8, 10] },
+  { id: 'gypsy', name: 'Zigeunermoll (Ungarisch Moll)', group: 'Weitere', steps: [0, 2, 3, 6, 7, 8, 11], minor: true },
+  { id: 'whole', name: 'Ganztonleiter', group: 'Weitere', steps: [0, 2, 4, 6, 8, 10] },
+  { id: 'dim-hw', name: 'Vermindert (Halbton-Ganzton)', group: 'Weitere', steps: [0, 1, 3, 4, 6, 7, 9, 10] },
+  { id: 'chromatic', name: 'Chromatisch', group: 'Weitere', steps: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
+];
+
+const DEGREE = { 0: '1', 1: 'b2', 2: '2', 3: 'b3', 4: '3', 5: '4', 6: 'b5', 7: '5', 8: 'b6', 9: '6', 10: 'b7', 11: '7' };
+const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+
+// Ton aus Buchstabe + Vorzeichen, in deutscher Schreibweise H/B
+function spell(letter, acc, german) {
+  const accStr = acc > 0 ? '#'.repeat(acc) : 'b'.repeat(-acc);
+  if (german && letter === 'B') return acc === -1 ? 'B' : `H${accStr}`;
+  return letter + accStr;
+}
+
+/**
+ * Töne einer Tonleiter. Siebentönige Leitern bekommen jeden Buchstaben genau einmal
+ * (z. B. F-Dur mit B statt A#, Gis-Moll harmonisch mit Fx = F##).
+ */
+export function scaleNotes(root, scaleId, opts = {}) {
+  const scale = SCALES.find((s) => s.id === scaleId) || SCALES[0];
+  root = mod12(root);
+  const rootName = noteName(root, { ...opts, minor: !!scale.minor });
+  // Buchstabe und Vorzeichen des Grundtons (international lesen)
+  const intl = noteName(root, { ...opts, german: false, minor: !!scale.minor });
+  const letterIdx = LETTERS.indexOf(intl[0]);
+  const heptatonic = scale.steps.length === 7;
+  const preferFlat = keyPrefersFlat(rootName, root, !!scale.minor, opts);
+  return scale.steps.map((iv, i) => {
+    const pc = mod12(root + iv);
+    let name;
+    if (heptatonic) {
+      const letter = LETTERS[(letterIdx + i) % 7];
+      let acc = mod12(pc - LETTER[letter]);
+      if (acc > 6) acc -= 12;
+      name = Math.abs(acc) <= 2 ? spell(letter, acc, opts.german !== false) : noteName(pc, opts);
+    } else {
+      name = iv === 0 ? rootName : noteName(pc, { ...opts, preferFlat: preferFlat ?? !!scale.minor });
+    }
+    let label = DEGREE[iv];
+    if (scale.id === 'blues' && iv === 6) label = 'b5';
+    if (scale.id === 'whole' && iv === 8) label = '#5';
+    if ((scale.id === 'dim-hw' || scale.id === 'blues-major') && iv === 3) label = '#2';
+    if (scale.id === 'lydian' && iv === 6) label = '#4';
+    if (scale.id === 'gypsy' && iv === 6) label = '#4';
+    return { pc, interval: iv, name, label };
+  });
+}
+
+const TRIAD = { '3,7': '', '4,7': '', '3,6': 'dim', '4,8': 'aug' };
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+const SEVENTH = {
+  '4,7,11': 'maj7', '4,7,10': '7', '3,7,10': 'm7', '3,6,10': 'm7b5', '3,6,9': 'dim7', '3,7,11': 'mmaj7', '4,8,11': 'maj7#5',
+};
+
+/** Leitereigene Akkorde (Dreiklänge und Vierklänge) einer siebentönigen Tonleiter. */
+export function diatonicChords(root, scaleId, opts = {}) {
+  const notes = scaleNotes(root, scaleId, opts);
+  if (notes.length !== 7) return [];
+  return notes.map((n, i) => {
+    const third = mod12(notes[(i + 2) % 7].pc - n.pc);
+    const fifth = mod12(notes[(i + 4) % 7].pc - n.pc);
+    const seventh = mod12(notes[(i + 6) % 7].pc - n.pc);
+    const minorThird = third === 3;
+    let suffix = TRIAD[`${third},${fifth}`];
+    if (suffix === '' && minorThird) suffix = 'm';
+    if (suffix == null) suffix = minorThird ? 'm' : '';
+    const sev = SEVENTH[`${third},${fifth},${seventh}`];
+    let roman = ROMAN[i];
+    if (minorThird) roman = roman.toLowerCase();
+    if (suffix === 'dim') roman += '°';
+    if (suffix === 'aug') roman += '+';
+    // Akkordname aus dem Tonnamen der Stufe; doppelte Vorzeichen vereinfachen
+    const base = /##|bb|Hb|H#/.test(n.name) ? noteName(n.pc, opts) : n.name;
+    return {
+      degree: i + 1,
+      roman,
+      triad: base + suffix,
+      seventh: sev ? base + sev : null,
+    };
+  });
+}
