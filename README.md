@@ -77,6 +77,7 @@ Akkorde anzeigen und transponieren – erreichbar unter `/akkorde/` (lokal: `npm
 - **Lied suchen:** In der claude.ai-Ansicht holt „Akkorde holen" die Akkordfolge (ohne Liedtext) über Claude; außerdem Links zur Websuche (Ultimate Guitar, Google)
 - **Griffbrett:** zeigt alle Töne eines Akkords (oder alle Töne überhaupt) bis zum 15. Bund, wahlweise als Tonnamen oder Intervalle, mit markiertem Griff; Antippen spielt den Ton
 - **Tonleitern:** 18 gängige Tonleitern (Dur, Moll harmonisch/melodisch, Pentatonik, Blues, Kirchentonarten, Ganzton, vermindert …) in jeder Tonart, mit richtiger Schreibweise, Klaviatur, Griffbrett, Schrittfolge, leitereigenen Akkorden und Wiedergabe
+- **Metronom:** 30–250 BPM mit Tempobezeichnung, Taktarten 2/4 bis 12/8 mit Betonungen, Unterteilung (Achtel, Triolen, Sechzehntel), Tempo tippen, Schlaganzeige; Klicks werden per Web Audio vorausgeplant und laufen dadurch exakt
 - **PDF:** transponierte Fassung mit Griffbildern als PDF (jsPDF, wird bei Bedarf vom CDN geladen)
 
 | Datei | Inhalt |

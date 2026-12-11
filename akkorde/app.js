@@ -23,7 +23,7 @@ und jeder Griff bleibt, wo er stand.`,
 };
 
 let lastPairs = [];
-const state = { scRoot: null, scScale: 'major', scLabels: 'names', fbChord: '', fbLabels: 'names', fbShape: true, title: '', text: PRESETS.lied, offset: 0, instrument: 'guitar', notation: 'de', spelling: 'auto' };
+const state = { mBpm: 90, mSig: '4/4', mSub: 1, mAccent: true, scRoot: null, scScale: 'major', scLabels: 'names', fbChord: '', fbLabels: 'names', fbShape: true, title: '', text: PRESETS.lied, offset: 0, instrument: 'guitar', notation: 'de', spelling: 'auto' };
 try {
   Object.assign(state, JSON.parse(localStorage.getItem(STORE) || '{}'));
 } catch { /* ohne Speicher weiter */ }
@@ -439,6 +439,131 @@ function play(midi, { gap } = {}) {
   }
 }
 
+// ---------- Metronom ----------
+
+const TEMPO_NAMES = [[40, 'Grave'], [60, 'Largo'], [66, 'Larghetto'], [76, 'Adagio'], [108, 'Andante'], [120, 'Moderato'], [156, 'Allegro'], [176, 'Vivace'], [200, 'Presto'], [Infinity, 'Prestissimo']];
+const tempoName = (bpm) => TEMPO_NAMES.find(([max]) => bpm < max)[1];
+const SUBS = { 1: 'Viertel', 2: 'Achtel', 3: 'Triolen', 4: 'Sechzehntel' };
+
+const metro = { running: false, nextTime: 0, beat: 0, sub: 0, timer: null, queue: [], raf: null, wake: null, taps: [] };
+
+function metroSig() {
+  const [beats, unit] = state.mSig.split('/').map(Number);
+  // Betonungen: 6/8 und 12/8 in Dreiergruppen, 5/4 als 3+2, 7/8 als 2+2+3
+  const medium = unit === 8 && beats % 3 === 0 ? Array.from({ length: beats / 3 }, (_, i) => i * 3)
+    : beats === 5 ? [3] : beats === 7 ? [2, 4] : beats === 4 ? [2] : [];
+  return { beats, unit, medium };
+}
+
+function unlockAudio() {
+  // iPhone: Wiedergabe als Medien-Audio anmelden, damit der Lautlos-Schalter nicht stumm schaltet
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* egal */ }
+  try {
+    const silent = new Audio(wavDataUri(new Float32Array(2205)));
+    silent.play().catch(() => {});
+  } catch { /* egal */ }
+  ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') ctx.resume();
+  return ctx;
+}
+
+function click(time, level) {
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = level === 3 ? 'square' : 'sine';
+  osc.frequency.value = level === 3 ? 1760 : level === 2 ? 1320 : level === 1 ? 1000 : 760;
+  const vol = level === 3 ? 0.35 : level === 2 ? 0.7 : level === 1 ? 0.6 : 0.32;
+  g.gain.setValueAtTime(0.0001, time);
+  g.gain.exponentialRampToValueAtTime(vol, time + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, time + (level >= 2 ? 0.07 : 0.045));
+  osc.connect(g).connect(ctx.destination);
+  osc.start(time);
+  osc.stop(time + 0.09);
+}
+
+function schedule() {
+  const { beats, medium } = metroSig();
+  const sub = Number(state.mSub);
+  const interval = 60 / state.mBpm / sub;
+  while (metro.nextTime < ctx.currentTime + 0.12) {
+    let level = metro.sub === 0 ? 1 : 0;
+    if (metro.sub === 0 && state.mAccent) {
+      if (metro.beat === 0) level = 3;
+      else if (medium.includes(metro.beat)) level = 2;
+    }
+    click(metro.nextTime, level);
+    if (metro.sub === 0) metro.queue.push({ time: metro.nextTime, beat: metro.beat });
+    metro.nextTime += interval;
+    metro.sub += 1;
+    if (metro.sub >= sub) {
+      metro.sub = 0;
+      metro.beat = (metro.beat + 1) % beats;
+    }
+  }
+  metro.timer = setTimeout(schedule, 25);
+}
+
+function drawBeats() {
+  const now = ctx ? ctx.currentTime : 0;
+  let current = null;
+  while (metro.queue.length && metro.queue[0].time <= now) current = metro.queue.shift();
+  if (current) {
+    document.querySelectorAll('#m-beats .m-dot').forEach((d, i) => d.classList.toggle('now', i === current.beat));
+  }
+  if (metro.running) metro.raf = requestAnimationFrame(drawBeats);
+}
+
+async function metroStart() {
+  try { unlockAudio(); } catch { toast('Ton ist in dieser Ansicht nicht verfügbar'); return; }
+  metro.running = true;
+  metro.beat = 0;
+  metro.sub = 0;
+  metro.queue = [];
+  metro.nextTime = ctx.currentTime + 0.08;
+  schedule();
+  drawBeats();
+  try { metro.wake = await navigator.wakeLock?.request('screen'); } catch { metro.wake = null; }
+  renderMetro();
+}
+
+function metroStop() {
+  metro.running = false;
+  clearTimeout(metro.timer);
+  cancelAnimationFrame(metro.raf);
+  metro.queue = [];
+  try { metro.wake?.release(); } catch { /* egal */ }
+  metro.wake = null;
+  document.querySelectorAll('#m-beats .m-dot').forEach((d) => d.classList.remove('now'));
+  renderMetro();
+}
+
+function setBpm(v) {
+  state.mBpm = Math.max(30, Math.min(250, Math.round(v)));
+  renderMetro();
+  save();
+}
+
+function renderMetro() {
+  const { beats, unit, medium } = metroSig();
+  $('m-bpm').textContent = state.mBpm;
+  $('m-name').textContent = tempoName(state.mBpm);
+  $('m-range').value = state.mBpm;
+  $('m-sig').value = state.mSig;
+  $('m-subdiv').value = String(state.mSub);
+  $('m-accent').checked = state.mAccent;
+  const dots = $('m-beats');
+  if (dots.children.length !== beats || dots.dataset.sig !== state.mSig) {
+    dots.dataset.sig = state.mSig;
+    dots.innerHTML = Array.from({ length: beats }, (_, i) => `<span class="m-dot${i === 0 ? ' first' : medium.includes(i) ? ' mid' : ''}">${i + 1}</span>`).join('');
+  }
+  dots.classList.toggle('no-accent', !state.mAccent);
+  const btn = $('m-start');
+  btn.textContent = metro.running ? 'Stopp' : 'Start';
+  btn.classList.toggle('running', metro.running);
+  btn.setAttribute('aria-pressed', String(metro.running));
+  $('m-sub').textContent = `${state.mSig} · ${SUBS[state.mSub]}${unit === 8 ? ' · Tempo zählt Achtel' : ''}`;
+}
+
 // ---------- Bedienung ----------
 
 let toastTimer;
@@ -848,6 +973,34 @@ $('sc-chords').addEventListener('click', (e) => {
 });
 $('sc-board').addEventListener('click', playDot);
 $('sc-board').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); playDot(e); } });
+
+$('m-start').addEventListener('click', () => (metro.running ? metroStop() : metroStart()));
+$('m-up').addEventListener('click', () => setBpm(state.mBpm + 1));
+$('m-down').addEventListener('click', () => setBpm(state.mBpm - 1));
+$('m-up5').addEventListener('click', () => setBpm(state.mBpm + 5));
+$('m-down5').addEventListener('click', () => setBpm(state.mBpm - 5));
+$('m-range').addEventListener('input', (e) => setBpm(Number(e.target.value)));
+$('m-sig').addEventListener('change', (e) => { state.mSig = e.target.value; metro.beat = 0; metro.sub = 0; renderMetro(); save(); });
+$('m-subdiv').addEventListener('change', (e) => { state.mSub = Number(e.target.value); metro.sub = 0; renderMetro(); save(); });
+$('m-accent').addEventListener('change', (e) => { state.mAccent = e.target.checked; renderMetro(); save(); });
+$('m-tap').addEventListener('click', () => {
+  const now = performance.now();
+  metro.taps = metro.taps.filter((t) => now - t < 2500);
+  metro.taps.push(now);
+  if (metro.taps.length > 5) metro.taps.shift();
+  if (metro.taps.length >= 2) {
+    const gaps = metro.taps.slice(1).map((t, i) => t - metro.taps[i]);
+    setBpm(60000 / (gaps.reduce((a, b) => a + b, 0) / gaps.length));
+  } else {
+    toast('Weiter im Takt tippen');
+  }
+});
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && metro.running && !metro.wake) {
+    try { metro.wake = await navigator.wakeLock?.request('screen'); } catch { /* egal */ }
+  }
+});
+renderMetro();
 
 render();
 fit();
