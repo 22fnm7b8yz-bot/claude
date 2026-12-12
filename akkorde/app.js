@@ -736,14 +736,24 @@ $('search-form').addEventListener('submit', searchSong);
 // ---------- PDF ----------
 
 let downloadsApi = null;
-const loadJsPdf = () => new Promise((resolve, reject) => {
-  if (window.jspdf) { resolve(window.jspdf.jsPDF); return; }
+const JSPDF_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+const loadScript = (src) => new Promise((resolve, reject) => {
   const sc = document.createElement('script');
-  sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
-  sc.onload = () => (window.jspdf ? resolve(window.jspdf.jsPDF) : reject(new Error('jsPDF fehlt')));
-  sc.onerror = () => reject(new Error('jsPDF konnte nicht geladen werden'));
+  sc.src = src;
+  sc.onload = resolve;
+  sc.onerror = reject;
   document.head.appendChild(sc);
 });
+async function loadJsPdf() {
+  if (window.jspdf) return window.jspdf.jsPDF;
+  // Im Home-Assistant-Add-on liegt jsPDF lokal bei (funktioniert ohne Internet)
+  const sources = lib.mode === 'server' ? ['vendor/jspdf.umd.min.js', JSPDF_CDN] : [JSPDF_CDN];
+  for (const src of sources) {
+    try { await loadScript(src); } catch { continue; }
+    if (window.jspdf) return window.jspdf.jsPDF;
+  }
+  throw new Error('jsPDF konnte nicht geladen werden');
+}
 
 const ACCENT = [223, 84, 16];
 const INK = [22, 26, 36];
@@ -1049,6 +1059,9 @@ async function saveSong() {
   try {
     if (lib.mode === 'cloud') {
       await lib.col.doc(id).set(song);
+    } else if (lib.mode === 'server' || (lib.mode === 'offline' && !window.claude?.use)) {
+      await serverApi.put(id, song);
+      await refreshServerSongs();
     } else {
       const list = loadLocalSongs().filter((x) => x.id !== id);
       list.push({ id, ...song });
@@ -1070,6 +1083,7 @@ async function saveSong() {
 async function deleteSong(id) {
   try {
     if (lib.mode === 'cloud') await lib.col.doc(id).delete();
+    else if (lib.mode === 'server') { await serverApi.remove(id); await refreshServerSongs(); }
     else { lib.songs = loadLocalSongs().filter((x) => x.id !== id); saveLocalSongs(lib.songs); renderLibrary(); }
     if (state.songId === id) state.songId = null;
     toast('Lied gelöscht');
@@ -1104,6 +1118,7 @@ function renderLibrary() {
   const note = $('lib-note');
   if (lib.mode === 'loading') note.textContent = 'Lieder werden geladen …';
   else if (lib.mode === 'cloud') note.textContent = 'In deinem Claude-Konto gespeichert, nur für dich sichtbar.';
+  else if (lib.mode === 'server') note.textContent = 'Auf deinem Home Assistant gespeichert und in dessen Backups enthalten.';
   else if (lib.mode === 'offline') note.textContent = 'Der Speicher antwortet gerade nicht. Gespeicherte Lieder erscheinen, sobald er erreichbar ist.';
   else note.textContent = 'Nur in diesem Browser gespeichert. In der claude.ai-Ansicht werden Lieder in deinem Konto gespeichert.';
   const box = $('lib-list');
@@ -1128,6 +1143,35 @@ function renderLibrary() {
   }).join('');
 }
 
+// Speicher auf dem Server (Home-Assistant-Add-on): relative Adressen, damit Ingress funktioniert
+const serverApi = {
+  async list() {
+    const r = await fetch('api/songs', { cache: 'no-store' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const data = await r.json();
+    if (!Array.isArray(data)) throw new Error('keine Liste');
+    return data;
+  },
+  async put(id, song) {
+    const r = await fetch(`api/songs/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(song) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  },
+  async remove(id) {
+    const r = await fetch(`api/songs/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (!r.ok && r.status !== 404) throw new Error(`HTTP ${r.status}`);
+  },
+};
+
+async function refreshServerSongs() {
+  try {
+    lib.songs = (await serverApi.list()).filter((x) => x && typeof x.text === 'string');
+    lib.mode = 'server';
+  } catch {
+    lib.mode = 'offline';
+  }
+  renderLibrary();
+}
+
 function useLocalLibrary() {
   lib.mode = 'local';
   lib.songs = loadLocalSongs();
@@ -1136,7 +1180,18 @@ function useLocalLibrary() {
 
 async function initLibrary() {
   renderLibrary();
-  if (!window.claude?.use) { useLocalLibrary(); return; }
+  if (!window.claude?.use) {
+    // Läuft die App im Home-Assistant-Add-on, antwortet dessen Speicher unter api/songs
+    try {
+      lib.songs = (await serverApi.list()).filter((x) => x && typeof x.text === 'string');
+      lib.mode = 'server';
+      renderLibrary();
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshServerSongs(); });
+      return;
+    } catch { /* kein Server: im Browser speichern */ }
+    useLocalLibrary();
+    return;
+  }
   try {
     const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
     const uid = db && user ? await user.id() : null;

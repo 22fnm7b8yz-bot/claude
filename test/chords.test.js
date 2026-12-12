@@ -81,3 +81,13 @@ test('findet leitereigene Akkorde', () => {
   assert.deepEqual(diatonicChords(9, 'harmonic').map((x) => x.triad), ['Am', 'Hdim', 'Caug', 'Dm', 'E', 'F', 'G#dim']);
   assert.deepEqual(diatonicChords(0, 'penta-major'), []);
 });
+
+import { readFileSync } from 'node:fs';
+
+test('Home-Assistant-Add-on enthält die aktuelle App (sonst scripts/sync-addon.sh ausführen)', () => {
+  for (const f of ['index.html', 'app.js', 'chords.js']) {
+    const src = readFileSync(new URL(`../akkorde/${f}`, import.meta.url), 'utf8');
+    const copy = readFileSync(new URL(`../homeassistant-griffbild/app/${f}`, import.meta.url), 'utf8');
+    assert.equal(copy, src, `${f} ist im Add-on veraltet`);
+  }
+});

@@ -85,3 +85,15 @@ Akkorde anzeigen und transponieren – erreichbar unter `/akkorde/` (lokal: `npm
 | --- | --- |
 | `akkorde/chords.js` | Akkorde erkennen, transponieren, Töne und Gitarrengriffe berechnen (getestet in `test/chords.test.js`) |
 | `akkorde/app.js` | Oberfläche, Griffbilder (SVG), Tonwiedergabe |
+
+## Griffbild als Home-Assistant-Add-on (`homeassistant-griffbild/`)
+
+Die App läuft auch als Home-Assistant-Add-on mit eigenem Eintrag in der Seitenleiste (Ingress).
+Lieder werden dort in `/data/songs.json` gespeichert und sind in den Home-Assistant-Backups enthalten.
+
+**Installation:** *Einstellungen → Add-ons → Add-on-Store → ⋮ → Repositories* und
+`https://github.com/22fnm7b8yz-bot/claude` hinzufügen, dann **Griffbild** installieren und starten.
+
+Nach Änderungen an `akkorde/` die App mit `scripts/sync-addon.sh` ins Add-on kopieren
+(der Test `npm test` prüft, dass beide gleich sind) und in `homeassistant-griffbild/config.yaml`
+die `version` erhöhen, damit Home Assistant das Update anbietet.
