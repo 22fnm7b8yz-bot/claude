@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseChord, transposeChord, transposeText, extractChords, chordNotes, guitarChord, isChordLine,
-} from '../homeassistant-griffbild/app/chords.js';
+} from '../griffbild/app/chords.js';
 
 const names = (t, o) => chordNotes(t, o).notes.map((n) => n.name).join(' ');
 
@@ -58,7 +58,7 @@ test('findet Gitarrengriffe', () => {
   assert.deepEqual(guitarChord('G/H').frets, [null, 2, 0, 0, 0, 3]);
 });
 
-import { scaleNotes, diatonicChords } from '../homeassistant-griffbild/app/chords.js';
+import { scaleNotes, diatonicChords } from '../griffbild/app/chords.js';
 
 test('benennt Tonleitern richtig', () => {
   const n = (r, id, o) => scaleNotes(r, id, o).map((x) => x.name).join(' ');

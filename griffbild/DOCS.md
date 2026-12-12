@@ -5,7 +5,8 @@ Home Assistant gespeichert und sind auf jedem Gerät verfügbar, mit dem du Home
 
 ## Benutzung
 
-Nach dem Start erscheint **Griffbild** in der Seitenleiste.
+Nach dem Start erscheint **Griffbild** in der Seitenleiste von Home Assistant (falls nicht: in den
+Add-on-Einstellungen „In Seitenleiste anzeigen“ einschalten), auch für Benutzer ohne Administratorrechte.
 
 1. Akkorde ins Feld **„Deine Akkorde“** tippen oder einfügen, z. B. `C G Am F` oder ein ganzes Lied
    mit Akkordzeilen über dem Text. Akkordblätter findest du über die Links **Ultimate Guitar** und
@@ -28,3 +29,8 @@ Home-Assistant-Backups enthalten. Wer Home Assistant öffnen kann, sieht dieselb
   Die PDF-Erstellung ist im Add-on enthalten.
 - In der Home-Assistant-App auf dem Handy können Downloads (PDF) je nach Gerät eingeschränkt sein.
   Im Browser funktioniert der Download immer.
+
+## Optional: direkter Zugriff ohne Home Assistant
+
+Unter **Netzwerk** in den Add-on-Einstellungen kann Port `8099` freigegeben werden. Dann ist die App im Heimnetz
+auch unter `http://homeassistant.local:8099` erreichbar (ohne Anmeldung – nur im eigenen Netz verwenden).

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Eingerichtet wie die Add-ons Wohnungssuche und ZählerStand
+- Eintrag in der Seitenleiste für alle Benutzer sichtbar, nicht nur für Administratoren
+- Optionaler direkter Zugriff im Heimnetz über Port 8099 (standardmäßig aus)
+- Schlankerer Aufbau mit fertigem Python-Image
+
 ## 1.0.1
 
 - Nur noch Home-Assistant-Version: Code für claude.ai (Akkordsuche über Claude, Claude-Speicher) entfernt

@@ -279,7 +279,9 @@ nur im Browser des jeweiligen Geräts.
 
 ---
 
-# Griffbild 🎸 – Home-Assistant-Add-on (`homeassistant-griffbild/`)
+# Griffbild 🎸
+
+Home-Assistant-Add-on im Ordner `griffbild/`.
 
 Akkorde anzeigen und transponieren, als Add-on mit eigenem Eintrag in der Home-Assistant-Seitenleiste (Ingress).
 Lieder werden in `/data/songs.json` auf dem Home Assistant gespeichert und sind in dessen Backups enthalten.
@@ -303,9 +305,9 @@ hinzufügen (falls schon für die anderen Add-ons eingetragen, nur „Nach Updat
 
 | Datei | Inhalt |
 | --- | --- |
-| `homeassistant-griffbild/config.yaml` | Add-on-Konfiguration (Ingress, Seitenleiste); bei Änderungen `version` erhöhen |
-| `homeassistant-griffbild/server.py` | Kleiner Server (nur Python-Standardbibliothek): liefert die App aus, speichert Lieder in `/data/songs.json` |
-| `homeassistant-griffbild/app/chords.js` | Akkorde erkennen, transponieren, Töne, Gitarrengriffe, Tonleitern (getestet in `test/chords.test.js`) |
-| `homeassistant-griffbild/app/app.js` | Oberfläche, Griffbilder, Ton, Metronom, PDF, Liederspeicher |
+| `griffbild/config.yaml` | Add-on-Konfiguration (Ingress, Seitenleiste); bei Änderungen `version` erhöhen |
+| `griffbild/server.py` | Kleiner Server (nur Python-Standardbibliothek): liefert die App aus, speichert Lieder in `/data/songs.json` |
+| `griffbild/app/chords.js` | Akkorde erkennen, transponieren, Töne, Gitarrengriffe, Tonleitern (getestet in `test/chords.test.js`) |
+| `griffbild/app/app.js` | Oberfläche, Griffbilder, Ton, Metronom, PDF, Liederspeicher |
 
-Lokal ausprobieren: `GRIFFBILD_DATA=/tmp/griffbild GRIFFBILD_PORT=8099 python3 homeassistant-griffbild/server.py`, dann http://localhost:8099/
+Lokal ausprobieren: `GRIFFBILD_DATA=/tmp/griffbild GRIFFBILD_PORT=8099 python3 griffbild/server.py`, dann http://localhost:8099/
