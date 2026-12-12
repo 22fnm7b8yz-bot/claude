@@ -109,6 +109,35 @@ pre.sheet .ch { color: var(--accent); font-weight: 600; }
 .chip.strong { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .chip[disabled] { opacity: .6; cursor: progress; }
 
+/* Meine Lieder */
+.save-song { border: 1px solid var(--accent); background: transparent; color: var(--accent); border-radius: 10px; padding: 8px 14px; font-weight: 600; }
+.save-song:hover { background: var(--accent-soft); }
+.save-song[disabled] { opacity: .6; cursor: progress; }
+.library { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.library summary { cursor: pointer; padding: 12px 14px; font: 700 18px/1.1 var(--font-display); list-style: none; display: flex; align-items: center; gap: 8px; }
+.library summary::-webkit-details-marker { display: none; }
+.library summary::before { content: "▸"; color: var(--muted); font-size: 14px; transition: transform .15s ease; }
+.library[open] summary::before { transform: rotate(90deg); }
+.library summary:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: var(--radius); }
+#lib-count { color: var(--muted); font-weight: 500; font-size: 15px; }
+.lib-body { padding: 0 14px 14px; display: grid; gap: 10px; }
+#lib-search { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; width: 100%; min-width: 0; }
+#lib-search:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.lib-list { display: grid; gap: 6px; max-height: 340px; overflow-y: auto; }
+.lib-item { display: flex; gap: 6px; align-items: stretch; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); min-width: 0; }
+.lib-item.current { border-color: var(--accent); }
+.lib-open { flex: 1; min-width: 0; text-align: left; background: transparent; border: 0; padding: 9px 12px; display: grid; gap: 2px; border-radius: 12px; }
+.lib-open:hover .lib-title { color: var(--accent); }
+.lib-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-meta { font: 12px/1.4 var(--font-mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-date { font-size: 12px; color: var(--muted); }
+.lib-date b { color: var(--accent); }
+.lib-del { flex: none; background: transparent; border: 0; border-left: 1px solid var(--line); padding: 0 12px; font-size: 12px; color: var(--muted); border-radius: 0 12px 12px 0; }
+.lib-del:hover { color: var(--accent); }
+.lib-del.armed { background: var(--accent); color: var(--accent-ink); }
+.lib-empty { margin: 4px 0; color: var(--muted); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .library summary::before { transition: none; } }
+
 /* Transponieren */
 .transposer {
   display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px;
@@ -255,6 +284,7 @@ pre.sheet .ch { color: var(--accent); font-weight: 600; }
     padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
   }
   .step { width: 60px; height: 60px; }
+  .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 420px) {
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -290,7 +320,7 @@ pre.sheet .ch { color: var(--accent); font-weight: 600; }
   <ol class="howto">
     <li><b>1</b><span>Lied suchen und <i>„Akkorde holen“</i> drücken, oder Akkorde selbst ins Feld tippen, z.&nbsp;B. <code>C G Am F</code></span></li>
     <li><b>2</b><span>Mit <b class="k">+</b> oder <b class="k">−</b> alle Akkorde einen Halbton höher oder tiefer setzen</span></li>
-    <li><b>3</b><span>Rechts steht die neue Fassung, darunter die Griffe. ▶ spielt einen Akkord, <i>„PDF“</i> speichert alles</span></li>
+    <li><b>3</b><span>Rechts steht die neue Fassung, darunter die Griffe. <i>„Lied speichern“</i> legt es unter <i>Meine Lieder</i> ab, <i>„PDF“</i> erstellt ein Dokument</span></li>
   </ol>
 
   <form class="finder" id="search-form" role="search">
@@ -301,8 +331,18 @@ pre.sheet .ch { color: var(--accent); font-weight: 600; }
       <a id="web-ug" href="https://www.ultimate-guitar.com" target="_blank" rel="noopener">Ultimate Guitar ↗</a>
       <a id="web-google" href="https://www.google.com" target="_blank" rel="noopener">Google ↗</a>
     </span>
+    <button class="save-song" id="lib-save" type="button">Lied speichern</button>
     <p class="status" id="search-status" hidden></p>
   </form>
+
+  <details class="library" id="library" open>
+    <summary><span>Meine Lieder <span id="lib-count"></span></span></summary>
+    <div class="lib-body">
+      <input id="lib-search" type="search" placeholder="Gespeicherte Lieder durchsuchen (Titel, Interpret oder Akkorde)" autocomplete="off" aria-label="Gespeicherte Lieder durchsuchen">
+      <div class="lib-list" id="lib-list"></div>
+      <p class="hint" id="lib-note"></p>
+    </div>
+  </details>
 
   <section class="transposer" aria-label="Transponieren">
     <button class="step" id="down" type="button" aria-label="Einen Halbton tiefer" title="Einen Halbton tiefer (Pfeil runter)">−</button>

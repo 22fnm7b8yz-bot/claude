@@ -23,7 +23,7 @@ und jeder Griff bleibt, wo er stand.`,
 };
 
 let lastPairs = [];
-const state = { mBpm: 90, mSig: '4/4', mSub: 1, mAccent: true, scRoot: null, scScale: 'major', scLabels: 'names', fbChord: '', fbLabels: 'names', fbShape: true, title: '', text: PRESETS.lied, offset: 0, instrument: 'guitar', notation: 'de', spelling: 'auto' };
+const state = { songId: null, libOpen: true, mBpm: 90, mSig: '4/4', mSub: 1, mAccent: true, scRoot: null, scScale: 'major', scLabels: 'names', fbChord: '', fbLabels: 'names', fbShape: true, title: '', text: PRESETS.lied, offset: 0, instrument: 'guitar', notation: 'de', spelling: 'auto' };
 try {
   Object.assign(state, JSON.parse(localStorage.getItem(STORE) || '{}'));
 } catch { /* ohne Speicher weiter */ }
@@ -588,9 +588,10 @@ const input = $('input');
 const fit = () => { input.style.height = 'auto'; input.style.height = `${input.scrollHeight}px`; };
 input.value = state.text;
 input.addEventListener('input', () => { state.text = input.value; fit(); render(); });
-$('clear').addEventListener('click', () => { state.text = ''; input.value = ''; state.offset = 0; render(); input.focus(); });
+$('clear').addEventListener('click', () => { state.songId = null; state.text = ''; input.value = ''; state.offset = 0; render(); input.focus(); });
 
 document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
+  state.songId = null;
   state.text = PRESETS[b.dataset.preset];
   state.offset = 0;
   input.value = state.text;
@@ -713,6 +714,7 @@ Antworte nur mit JSON in dieser Form:
     text = transposeText(text, 0, { ...opts(), parseGerman: false });
     const title = [r.title, r.artist].filter(Boolean).join(' – ') || q;
     state.title = title;
+    state.songId = null;
     songInput.value = title;
     state.text = text;
     state.offset = 0;
@@ -1001,6 +1003,178 @@ document.addEventListener('visibilitychange', async () => {
   }
 });
 renderMetro();
+
+// ---------- Meine Lieder ----------
+
+const LOCAL_SONGS = 'griffbild:songs';
+const lib = { db: null, uid: null, col: null, songs: [], mode: 'loading', armed: null, timer: null };
+
+const fold = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
+const fmtDate = (ms) => {
+  try { return new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch { return ''; }
+};
+const newId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+function loadLocalSongs() {
+  try { return JSON.parse(localStorage.getItem(LOCAL_SONGS) || '[]'); } catch { return []; }
+}
+function saveLocalSongs(list) {
+  try { localStorage.setItem(LOCAL_SONGS, JSON.stringify(list)); return true; } catch { return false; }
+}
+
+function currentSong() {
+  return {
+    title: state.title.trim(),
+    text: state.text,
+    offset: state.offset,
+    notation: state.notation,
+    updatedAt: Date.now(),
+  };
+}
+
+async function saveSong() {
+  const song = currentSong();
+  if (!song.title) {
+    toast('Bitte gib oben bei „Lied“ einen Titel ein');
+    songInput.focus();
+    return;
+  }
+  if (!song.text.trim()) { toast('Das Eingabefeld ist leer'); return; }
+  // Gleiches Lied (gleiche ID und gleicher Titel) wird aktualisiert, sonst neu angelegt
+  const existing = lib.songs.find((x) => x.id === state.songId);
+  const id = existing && fold(existing.title) === fold(song.title) ? existing.id : newId();
+  song.createdAt = existing && existing.id === id ? existing.createdAt || song.updatedAt : song.updatedAt;
+  const btn = $('lib-save');
+  btn.disabled = true;
+  try {
+    if (lib.mode === 'cloud') {
+      await lib.col.doc(id).set(song);
+    } else {
+      const list = loadLocalSongs().filter((x) => x.id !== id);
+      list.push({ id, ...song });
+      if (!saveLocalSongs(list)) throw new Error('local');
+      lib.songs = list;
+      renderLibrary();
+    }
+    state.songId = id;
+    save();
+    renderLibrary();
+    toast(existing && existing.id === id ? 'Lied aktualisiert' : 'Lied gespeichert');
+  } catch (err) {
+    toast(err?.code === 'quota_exceeded' ? 'Speicher voll – lösche alte Lieder' : 'Speichern hat nicht geklappt');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function deleteSong(id) {
+  try {
+    if (lib.mode === 'cloud') await lib.col.doc(id).delete();
+    else { lib.songs = loadLocalSongs().filter((x) => x.id !== id); saveLocalSongs(lib.songs); renderLibrary(); }
+    if (state.songId === id) state.songId = null;
+    toast('Lied gelöscht');
+  } catch { toast('Löschen hat nicht geklappt'); }
+}
+
+function openSong(id) {
+  const song = lib.songs.find((x) => x.id === id);
+  if (!song) return;
+  state.songId = song.id;
+  state.title = song.title;
+  songInput.value = song.title;
+  updateWebLinks();
+  // Gespeicherten Text in der Schreibweise lesen, in der er gespeichert wurde
+  const savedGerman = (song.notation || 'de') === 'de';
+  state.text = savedGerman === (state.notation === 'de') ? song.text : transposeText(song.text, 0, { ...opts(), parseGerman: savedGerman });
+  state.offset = Number(song.offset) || 0;
+  input.value = state.text;
+  fit();
+  render();
+  setSearchStatus('', '');
+  renderLibrary();
+  toast(`„${song.title}“ geladen`);
+  window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
+function renderLibrary() {
+  const q = fold($('lib-search').value.trim());
+  const sorted = [...lib.songs].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const list = q ? sorted.filter((x) => fold(x.title).includes(q) || fold(x.text).includes(q)) : sorted;
+  $('lib-count').textContent = lib.songs.length ? `(${lib.songs.length})` : '';
+  const note = $('lib-note');
+  if (lib.mode === 'loading') note.textContent = 'Lieder werden geladen …';
+  else if (lib.mode === 'cloud') note.textContent = 'In deinem Claude-Konto gespeichert, nur für dich sichtbar.';
+  else if (lib.mode === 'offline') note.textContent = 'Der Speicher antwortet gerade nicht. Gespeicherte Lieder erscheinen, sobald er erreichbar ist.';
+  else note.textContent = 'Nur in diesem Browser gespeichert. In der claude.ai-Ansicht werden Lieder in deinem Konto gespeichert.';
+  const box = $('lib-list');
+  if (!lib.songs.length) {
+    box.innerHTML = `<p class="lib-empty">${lib.mode === 'loading' ? '' : 'Noch keine Lieder gespeichert. Lade ein Lied, gib oben einen Titel ein und tippe auf <b>Lied speichern</b>.'}</p>`;
+    return;
+  }
+  if (!list.length) { box.innerHTML = `<p class="lib-empty">Kein Lied passt zu „${esc($('lib-search').value.trim())}“.</p>`; return; }
+  const o = opts();
+  box.innerHTML = list.map((x) => {
+    const chords = extractChords(x.text, { ...o, parseGerman: (x.notation || 'de') === 'de' }).slice(0, 8).join(' ');
+    const off = Number(x.offset) || 0;
+    const armed = lib.armed === x.id;
+    return `<div class="lib-item${x.id === state.songId ? ' current' : ''}">
+      <button type="button" class="lib-open" data-open="${esc(x.id)}">
+        <span class="lib-title">${esc(x.title)}</span>
+        <span class="lib-meta">${esc(chords || 'ohne Akkorde')}</span>
+        <span class="lib-date">${off ? `<b>${off > 0 ? '+' : '−'}${Math.abs(off)}</b> · ` : ''}${fmtDate(x.updatedAt)}</span>
+      </button>
+      <button type="button" class="lib-del${armed ? ' armed' : ''}" data-del="${esc(x.id)}" aria-label="${esc(x.title)} löschen">${armed ? 'Wirklich löschen?' : 'Löschen'}</button>
+    </div>`;
+  }).join('');
+}
+
+function useLocalLibrary() {
+  lib.mode = 'local';
+  lib.songs = loadLocalSongs();
+  renderLibrary();
+}
+
+async function initLibrary() {
+  renderLibrary();
+  if (!window.claude?.use) { useLocalLibrary(); return; }
+  try {
+    const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+    const uid = db && user ? await user.id() : null;
+    if (!db || !uid) { useLocalLibrary(); return; }
+    lib.db = db;
+    lib.uid = uid;
+    lib.col = db.collection(`data/users/${uid}`);
+    lib.timer = setTimeout(() => { if (lib.mode === 'loading') { lib.mode = 'offline'; renderLibrary(); } }, 10000);
+    lib.col.limit(1000).onSnapshot((snap) => {
+      lib.songs = snap.docs.filter((d) => d.exists).map((d) => ({ id: d.id, ...d.data() })).filter((x) => typeof x.text === 'string');
+      if (!snap.metadata.fromCache) { clearTimeout(lib.timer); lib.mode = 'cloud'; }
+      else if (lib.mode === 'loading') lib.mode = 'cloud';
+      renderLibrary();
+    }, () => {
+      clearTimeout(lib.timer);
+      useLocalLibrary();
+    });
+  } catch {
+    useLocalLibrary();
+  }
+}
+
+$('lib-save').addEventListener('click', saveSong);
+$('lib-search').addEventListener('input', renderLibrary);
+$('lib-list').addEventListener('click', (e) => {
+  const open = e.target.closest('[data-open]');
+  if (open) { openSong(open.dataset.open); return; }
+  const del = e.target.closest('[data-del]');
+  if (!del) return;
+  if (lib.armed === del.dataset.del) { lib.armed = null; deleteSong(del.dataset.del); return; }
+  lib.armed = del.dataset.del;
+  renderLibrary();
+  setTimeout(() => { if (lib.armed === del.dataset.del) { lib.armed = null; renderLibrary(); } }, 4000);
+});
+const libBox = $('library');
+libBox.open = state.libOpen !== false;
+libBox.addEventListener('toggle', () => { state.libOpen = libBox.open; save(); });
+initLibrary();
 
 render();
 fit();
