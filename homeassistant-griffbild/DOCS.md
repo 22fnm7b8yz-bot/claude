@@ -21,10 +21,9 @@ Außerdem: Griffbilder für Gitarre und Klavier, Griffbrett, Tonleitern, Metrono
 Die Lieder liegen in `/data/songs.json` im Speicherbereich des Add-ons. Dieser Bereich ist in den
 Home-Assistant-Backups enthalten. Wer Home Assistant öffnen kann, sieht dieselbe Liederliste.
 
-## Was hier anders ist als in der claude.ai-Version
+## Hinweise
 
-- **„Akkorde holen“** (Akkorde über Claude suchen) gibt es hier nicht, weil die App nicht in claude.ai läuft.
-  Die Links zur Websuche funktionieren.
+- Akkordblätter findest du über die Links zur Websuche neben dem Feld „Lied“.
 - Die App funktioniert ohne Internet, nur die Schriftarten werden dann durch Systemschriften ersetzt.
   Die PDF-Erstellung ist im Add-on enthalten.
 - In der Home-Assistant-App auf dem Handy können Downloads (PDF) je nach Gerät eingeschränkt sein.

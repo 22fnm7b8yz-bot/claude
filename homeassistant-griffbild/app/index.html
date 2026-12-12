@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Griffbild</title>
-<meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="Akkorde anzeigen und eine ganze Akkordfolge per Plus/Minus transponieren">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -318,7 +317,7 @@ pre.sheet .ch { color: var(--accent); font-weight: 600; }
   </header>
 
   <ol class="howto">
-    <li><b>1</b><span>Lied suchen und <i>„Akkorde holen“</i> drücken, oder Akkorde selbst ins Feld tippen, z.&nbsp;B. <code>C G Am F</code></span></li>
+    <li><b>1</b><span>Liedtitel eingeben und Akkorde ins Feld tippen oder einfügen, z.&nbsp;B. <code>C G Am F</code>. Akkordblätter findest du über die Websuche-Links</span></li>
     <li><b>2</b><span>Mit <b class="k">+</b> oder <b class="k">−</b> alle Akkorde einen Halbton höher oder tiefer setzen</span></li>
     <li><b>3</b><span>Rechts steht die neue Fassung, darunter die Griffe. <i>„Lied speichern“</i> legt es unter <i>Meine Lieder</i> ab, <i>„PDF“</i> erstellt ein Dokument</span></li>
   </ol>
@@ -326,7 +325,6 @@ pre.sheet .ch { color: var(--accent); font-weight: 600; }
   <form class="finder" id="search-form" role="search">
     <label for="song">Lied</label>
     <input id="song" type="search" placeholder="Titel und Interpret, z. B. Let It Be – Beatles" autocomplete="off" enterkeyhint="search">
-    <button class="go" id="search-btn" type="submit">Akkorde holen</button>
     <span class="web" id="web-links" hidden>Im Netz suchen:
       <a id="web-ug" href="https://www.ultimate-guitar.com" target="_blank" rel="noopener">Ultimate Guitar ↗</a>
       <a id="web-google" href="https://www.google.com" target="_blank" rel="noopener">Google ↗</a>

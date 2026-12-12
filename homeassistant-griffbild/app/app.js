@@ -663,8 +663,7 @@ function updateWebLinks() {
 songInput.addEventListener('input', updateWebLinks);
 updateWebLinks();
 
-let sampleFn = null;
-let searchCtl = null;
+$('search-form').addEventListener('submit', (e) => { e.preventDefault(); songInput.blur(); });
 const setSearchStatus = (msg, kind = '') => {
   const el = $('search-status');
   el.textContent = msg;
@@ -672,70 +671,10 @@ const setSearchStatus = (msg, kind = '') => {
   el.hidden = !msg;
 };
 
-const SEARCH_ERRORS = {
-  not_granted: 'Du hast der Seite nicht erlaubt, Claude zu fragen. Nutze die Websuche daneben.',
-  sampling_disabled: 'Claude ist für dein Konto hier nicht verfügbar. Nutze die Websuche daneben.',
-  rate_limited: 'Gerade zu viele Anfragen. Versuch es in ein paar Minuten noch einmal.',
-  session_expired: 'Bitte melde dich bei Claude neu an und versuch es dann noch einmal.',
-  invalid_json: 'Die Antwort war unvollständig. Versuch es noch einmal.',
-  refused: 'Zu diesem Lied gab es keine Antwort. Probier die Websuche.',
-};
 
-async function searchSong(e) {
-  e.preventDefault();
-  const q = songInput.value.trim();
-  if (!q) { songInput.focus(); return; }
-  if (!sampleFn) { setSearchStatus('Die automatische Suche geht nur in der claude.ai-Ansicht. Nutze die Websuche.', 'warn'); return; }
-  searchCtl?.abort();
-  searchCtl = new AbortController();
-  const btn = $('search-btn');
-  btn.disabled = true;
-  setSearchStatus('Claude sucht die Akkorde …', 'busy');
-  const prompt = `Gib die Akkordfolge des Lieds "${q}" an.
-Regeln:
-- Nur Akkorde, KEIN Liedtext (urheberrechtlich geschützt).
-- Internationale Schreibweise: B für H, Bb für das deutsche B, Kreuze als #, z. B. F#m, Bb, Ebmaj7, C/E.
-- Gliedere nach Teilen (Intro, Strophe, Refrain, Bridge, Outro …) in der Reihenfolge, wie sie im Lied vorkommen; wiederholte Teile nur einmal angeben.
-- Pro Teil die Akkorde in Takten: "| C  G  | Am  F  |", höchstens 4 Takte pro Zeile, mehrere Zeilen mit \n getrennt.
-- Wenn du das Lied nicht sicher kennst, setze "found" auf false und lass "sections" leer. Erfinde nichts.
-Antworte nur mit JSON in dieser Form:
-{"found": true, "title": "Titel", "artist": "Interpret", "key": "G", "capo": 0, "sections": [{"name": "Strophe", "chords": "| G  D  | Em  C  |"}], "note": "kurzer Hinweis oder leer"}`;
-  try {
-    const r = await sampleFn.json(prompt, { signal: searchCtl.signal, cache: { gcTime: 24 * 3600 * 1000 } });
-    if (!r || !r.found || !Array.isArray(r.sections) || !r.sections.length) {
-      setSearchStatus(`„${q}“ kennt Claude nicht sicher genug. Nutze die Websuche und kopiere die Akkorde ins Feld.`, 'warn');
-      return;
-    }
-    let text = r.sections
-      .filter((sec) => sec && sec.chords)
-      .map((sec) => `[${String(sec.name || 'Teil')}]\n${String(sec.chords).trim()}`)
-      .join('\n\n');
-    // Von internationaler Schreibweise in die gewählte umwandeln
-    text = transposeText(text, 0, { ...opts(), parseGerman: false });
-    const title = [r.title, r.artist].filter(Boolean).join(' – ') || q;
-    state.title = title;
-    state.songId = null;
-    songInput.value = title;
-    state.text = text;
-    state.offset = 0;
-    input.value = text;
-    fit();
-    render();
-    const extra = [r.key && `Tonart ${transposeChord(String(r.key), 0, { ...opts(), parseGerman: false }) || r.key}`, r.capo ? `Kapo ${r.capo}. Bund` : '', r.note].filter(Boolean).join(' · ');
-    setSearchStatus(`Eingetragen: ${title}${extra ? ` (${extra})` : ''}. Aus Claudes Wissen, bitte mit dem Original vergleichen.`, 'ok');
-  } catch (err) {
-    if (err?.code === 'cancelled') return;
-    setSearchStatus(SEARCH_ERRORS[err?.code] || 'Die Suche hat nicht geklappt. Versuch es noch einmal oder nutze die Websuche.', 'warn');
-    if (err?.code === 'not_granted' || err?.code === 'sampling_disabled') sampleFn = null;
-  } finally {
-    btn.disabled = false;
-  }
-}
-$('search-form').addEventListener('submit', searchSong);
 
 // ---------- PDF ----------
 
-let downloadsApi = null;
 const JSPDF_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
 const loadScript = (src) => new Promise((resolve, reject) => {
   const sc = document.createElement('script');
@@ -746,8 +685,8 @@ const loadScript = (src) => new Promise((resolve, reject) => {
 });
 async function loadJsPdf() {
   if (window.jspdf) return window.jspdf.jsPDF;
-  // Im Home-Assistant-Add-on liegt jsPDF lokal bei (funktioniert ohne Internet)
-  const sources = lib.mode === 'server' ? ['vendor/jspdf.umd.min.js', JSPDF_CDN] : [JSPDF_CDN];
+  // jsPDF liegt im Add-on bei (funktioniert ohne Internet), das CDN ist nur Rückfallebene
+  const sources = ['vendor/jspdf.umd.min.js', JSPDF_CDN];
   for (const src of sources) {
     try { await loadScript(src); } catch { continue; }
     if (window.jspdf) return window.jspdf.jsPDF;
@@ -893,41 +832,21 @@ $('pdf').addEventListener('click', async () => {
   btn.textContent = 'PDF wird erstellt …';
   try {
     const blob = await makePdf();
-    if (downloadsApi) {
-      try {
-        await downloadsApi.save({ filename: pdfName(), data: blob });
-        toast('PDF gespeichert');
-      } catch (err) {
-        if (err?.code === 'declined') return;
-        if (err?.code === 'rate_limited') { toast('Es ist schon ein Speichern-Dialog offen'); return; }
-        toast('Speichern ist in dieser Ansicht nicht möglich');
-      }
-    } else if (window.claude) {
-      toast('Speichern ist in dieser Ansicht nicht möglich');
-    } else {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = pdfName();
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-      toast('PDF heruntergeladen');
-    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = pdfName();
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    toast('PDF heruntergeladen');
   } catch {
-    toast('PDF konnte nicht erstellt werden. Bitte Internetverbindung prüfen.');
+    toast('PDF konnte nicht erstellt werden');
   } finally {
     btn.disabled = false;
     btn.textContent = label;
   }
 });
 
-// Fähigkeiten der claude.ai-Ansicht (fehlen außerhalb: dann Websuche und normaler Download)
-if (window.claude?.use) {
-  window.claude.use('sample').then((s) => { sampleFn = s; $('search-btn').hidden = !s; }).catch(() => {});
-  window.claude.use('downloads').then((d) => { downloadsApi = d; }).catch(() => {});
-} else {
-  $('search-btn').hidden = true;
-}
 
 $('fb-chords').addEventListener('click', (e) => {
   const b = e.target.closest('[data-fb]');
@@ -1016,21 +935,13 @@ renderMetro();
 
 // ---------- Meine Lieder ----------
 
-const LOCAL_SONGS = 'griffbild:songs';
-const lib = { db: null, uid: null, col: null, songs: [], mode: 'loading', armed: null, timer: null };
+const lib = { songs: [], mode: 'loading', armed: null };
 
 const fold = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
 const fmtDate = (ms) => {
   try { return new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch { return ''; }
 };
 const newId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-
-function loadLocalSongs() {
-  try { return JSON.parse(localStorage.getItem(LOCAL_SONGS) || '[]'); } catch { return []; }
-}
-function saveLocalSongs(list) {
-  try { localStorage.setItem(LOCAL_SONGS, JSON.stringify(list)); return true; } catch { return false; }
-}
 
 function currentSong() {
   return {
@@ -1057,24 +968,14 @@ async function saveSong() {
   const btn = $('lib-save');
   btn.disabled = true;
   try {
-    if (lib.mode === 'cloud') {
-      await lib.col.doc(id).set(song);
-    } else if (lib.mode === 'server' || (lib.mode === 'offline' && !window.claude?.use)) {
-      await serverApi.put(id, song);
-      await refreshServerSongs();
-    } else {
-      const list = loadLocalSongs().filter((x) => x.id !== id);
-      list.push({ id, ...song });
-      if (!saveLocalSongs(list)) throw new Error('local');
-      lib.songs = list;
-      renderLibrary();
-    }
+    await serverApi.put(id, song);
+    await refreshServerSongs();
     state.songId = id;
     save();
     renderLibrary();
     toast(existing && existing.id === id ? 'Lied aktualisiert' : 'Lied gespeichert');
-  } catch (err) {
-    toast(err?.code === 'quota_exceeded' ? 'Speicher voll – lösche alte Lieder' : 'Speichern hat nicht geklappt');
+  } catch {
+    toast('Speichern hat nicht geklappt – ist Home Assistant erreichbar?');
   } finally {
     btn.disabled = false;
   }
@@ -1082,9 +983,8 @@ async function saveSong() {
 
 async function deleteSong(id) {
   try {
-    if (lib.mode === 'cloud') await lib.col.doc(id).delete();
-    else if (lib.mode === 'server') { await serverApi.remove(id); await refreshServerSongs(); }
-    else { lib.songs = loadLocalSongs().filter((x) => x.id !== id); saveLocalSongs(lib.songs); renderLibrary(); }
+    await serverApi.remove(id);
+    await refreshServerSongs();
     if (state.songId === id) state.songId = null;
     toast('Lied gelöscht');
   } catch { toast('Löschen hat nicht geklappt'); }
@@ -1117,10 +1017,8 @@ function renderLibrary() {
   $('lib-count').textContent = lib.songs.length ? `(${lib.songs.length})` : '';
   const note = $('lib-note');
   if (lib.mode === 'loading') note.textContent = 'Lieder werden geladen …';
-  else if (lib.mode === 'cloud') note.textContent = 'In deinem Claude-Konto gespeichert, nur für dich sichtbar.';
   else if (lib.mode === 'server') note.textContent = 'Auf deinem Home Assistant gespeichert und in dessen Backups enthalten.';
-  else if (lib.mode === 'offline') note.textContent = 'Der Speicher antwortet gerade nicht. Gespeicherte Lieder erscheinen, sobald er erreichbar ist.';
-  else note.textContent = 'Nur in diesem Browser gespeichert. In der claude.ai-Ansicht werden Lieder in deinem Konto gespeichert.';
+  else note.textContent = 'Home Assistant antwortet gerade nicht. Die Lieder erscheinen, sobald er wieder erreichbar ist.';
   const box = $('lib-list');
   if (!lib.songs.length) {
     box.innerHTML = `<p class="lib-empty">${lib.mode === 'loading' ? '' : 'Noch keine Lieder gespeichert. Lade ein Lied, gib oben einen Titel ein und tippe auf <b>Lied speichern</b>.'}</p>`;
@@ -1172,46 +1070,11 @@ async function refreshServerSongs() {
   renderLibrary();
 }
 
-function useLocalLibrary() {
-  lib.mode = 'local';
-  lib.songs = loadLocalSongs();
-  renderLibrary();
-}
-
 async function initLibrary() {
   renderLibrary();
-  if (!window.claude?.use) {
-    // Läuft die App im Home-Assistant-Add-on, antwortet dessen Speicher unter api/songs
-    try {
-      lib.songs = (await serverApi.list()).filter((x) => x && typeof x.text === 'string');
-      lib.mode = 'server';
-      renderLibrary();
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshServerSongs(); });
-      return;
-    } catch { /* kein Server: im Browser speichern */ }
-    useLocalLibrary();
-    return;
-  }
-  try {
-    const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
-    const uid = db && user ? await user.id() : null;
-    if (!db || !uid) { useLocalLibrary(); return; }
-    lib.db = db;
-    lib.uid = uid;
-    lib.col = db.collection(`data/users/${uid}`);
-    lib.timer = setTimeout(() => { if (lib.mode === 'loading') { lib.mode = 'offline'; renderLibrary(); } }, 10000);
-    lib.col.limit(1000).onSnapshot((snap) => {
-      lib.songs = snap.docs.filter((d) => d.exists).map((d) => ({ id: d.id, ...d.data() })).filter((x) => typeof x.text === 'string');
-      if (!snap.metadata.fromCache) { clearTimeout(lib.timer); lib.mode = 'cloud'; }
-      else if (lib.mode === 'loading') lib.mode = 'cloud';
-      renderLibrary();
-    }, () => {
-      clearTimeout(lib.timer);
-      useLocalLibrary();
-    });
-  } catch {
-    useLocalLibrary();
-  }
+  await refreshServerSongs();
+  // Beim Zurückkehren zur App (z. B. nach Änderungen auf einem anderen Gerät) neu laden
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshServerSongs(); });
 }
 
 $('lib-save').addEventListener('click', saveSong);

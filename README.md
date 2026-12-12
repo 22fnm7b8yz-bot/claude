@@ -63,37 +63,37 @@ Für die Kamera am Handy braucht die App **HTTPS**. Am einfachsten über GitHub 
 - Gutes Licht, keine Schatten; lange Bons lieber in zwei Fotos aufteilen
 - Beim ersten Scan werden die Texterkennungsdaten (ca. 5 MB) geladen, danach geht es auch offline
 
+
 ---
 
-# Griffbild 🎸 (`akkorde/`)
+# Griffbild 🎸 – Home-Assistant-Add-on (`homeassistant-griffbild/`)
 
-Akkorde anzeigen und transponieren – erreichbar unter `/akkorde/` (lokal: `npm start`, dann http://localhost:8080/akkorde/).
+Akkorde anzeigen und transponieren, als Add-on mit eigenem Eintrag in der Home-Assistant-Seitenleiste (Ingress).
+Lieder werden in `/data/songs.json` auf dem Home Assistant gespeichert und sind in dessen Backups enthalten.
 
-- Akkordfolge oder ganzes Lied (Akkordzeilen über dem Text) eingeben
-- **+ / −** transponiert alle Akkorde gleichzeitig um einen Halbton (auch Pfeiltasten), Liedtext bleibt unverändert und Akkorde bleiben über der richtigen Silbe
-- Griffbilder für Gitarre (offene Griffe, Barré-Griffe, Slash-Akkorde) oder Klaviatur, mit Tönen und Intervallen; ▶ spielt den Akkord ab
-- Deutsche (H/B, Fis, Es …) oder internationale Schreibweise, Vorzeichen automatisch, ♯ oder ♭
-- Kapo-Hinweis, „Übernehmen" macht die transponierte Fassung zur neuen Eingabe
-- **Lied suchen:** In der claude.ai-Ansicht holt „Akkorde holen" die Akkordfolge (ohne Liedtext) über Claude; außerdem Links zur Websuche (Ultimate Guitar, Google)
-- **Griffbrett:** zeigt alle Töne eines Akkords (oder alle Töne überhaupt) bis zum 15. Bund, wahlweise als Tonnamen oder Intervalle, mit markiertem Griff; Antippen spielt den Ton
-- **Tonleitern:** 18 gängige Tonleitern (Dur, Moll harmonisch/melodisch, Pentatonik, Blues, Kirchentonarten, Ganzton, vermindert …) in jeder Tonart, mit richtiger Schreibweise, Klaviatur, Griffbrett, Schrittfolge, leitereigenen Akkorden und Wiedergabe
-- **Meine Lieder:** „Lied speichern" legt Titel, Akkorde und Transposition ab (in claude.ai im persönlichen Speicher des Kontos, sonst im Browser); Übersicht nach Datum, Suche in Titeln und Akkorden, Öffnen und Löschen
-- **Metronom:** 30–250 BPM mit Tempobezeichnung, Taktarten 2/4 bis 12/8 mit Betonungen, Unterteilung (Achtel, Triolen, Sechzehntel), Tempo tippen, Schlaganzeige; Klicks werden per Web Audio vorausgeplant und laufen dadurch exakt
-- **PDF:** transponierte Fassung mit Griffbildern als PDF (jsPDF, wird bei Bedarf vom CDN geladen)
+- Akkordfolge oder ganzes Lied (Akkordzeilen über dem Text) eingeben; **+ / −** transponiert alle Akkorde gleichzeitig, Liedtext bleibt unverändert und Akkorde bleiben über der richtigen Silbe
+- Griffbilder für Gitarre (offene Griffe, Barré, Slash-Akkorde) oder Klavier, mit Tönen und Intervallen; ▶ spielt den Akkord ab
+- Deutsche (H/B, Fis, Es …) oder internationale Schreibweise, Vorzeichen automatisch, ♯ oder ♭; Kapo-Hinweis
+- **Meine Lieder:** speichern (Titel, Akkorde, Transposition), Übersicht, Suche in Titeln und Akkorden, Öffnen, Löschen
+- **Griffbrett:** alle Töne eines Akkords bis zum 15. Bund, als Tonnamen oder Intervalle, mit markiertem Griff
+- **Tonleitern:** 18 gängige Tonleitern in jeder Tonart mit Klaviatur, Griffbrett, Schrittfolge und leitereigenen Akkorden
+- **Metronom:** 30–250 BPM, Taktarten 2/4 bis 12/8, Unterteilungen, Tempo tippen
+- **PDF:** transponierte Fassung mit Griffbildern (jsPDF liegt bei, funktioniert ohne Internet)
+- Links zur Websuche nach Akkordblättern (Ultimate Guitar, Google)
+
+## Installation
+
+*Einstellungen → Add-ons → Add-on-Store → ⋮ → Repositories* und `https://github.com/22fnm7b8yz-bot/claude`
+hinzufügen (vor dem Merge nach `main`: `https://github.com/22fnm7b8yz-bot/claude#claude/gallant-fermi-umsnis`),
+dann **Griffbild** installieren, starten und „In Seitenleiste anzeigen“ einschalten.
+
+## Aufbau
 
 | Datei | Inhalt |
 | --- | --- |
-| `akkorde/chords.js` | Akkorde erkennen, transponieren, Töne und Gitarrengriffe berechnen (getestet in `test/chords.test.js`) |
-| `akkorde/app.js` | Oberfläche, Griffbilder (SVG), Tonwiedergabe |
+| `homeassistant-griffbild/config.yaml` | Add-on-Konfiguration (Ingress, Seitenleiste); bei Änderungen `version` erhöhen |
+| `homeassistant-griffbild/server.py` | Kleiner Server (nur Python-Standardbibliothek): liefert die App aus, speichert Lieder in `/data/songs.json` |
+| `homeassistant-griffbild/app/chords.js` | Akkorde erkennen, transponieren, Töne, Gitarrengriffe, Tonleitern (getestet in `test/chords.test.js`) |
+| `homeassistant-griffbild/app/app.js` | Oberfläche, Griffbilder, Ton, Metronom, PDF, Liederspeicher |
 
-## Griffbild als Home-Assistant-Add-on (`homeassistant-griffbild/`)
-
-Die App läuft auch als Home-Assistant-Add-on mit eigenem Eintrag in der Seitenleiste (Ingress).
-Lieder werden dort in `/data/songs.json` gespeichert und sind in den Home-Assistant-Backups enthalten.
-
-**Installation:** *Einstellungen → Add-ons → Add-on-Store → ⋮ → Repositories* und
-`https://github.com/22fnm7b8yz-bot/claude` hinzufügen, dann **Griffbild** installieren und starten.
-
-Nach Änderungen an `akkorde/` die App mit `scripts/sync-addon.sh` ins Add-on kopieren
-(der Test `npm test` prüft, dass beide gleich sind) und in `homeassistant-griffbild/config.yaml`
-die `version` erhöhen, damit Home Assistant das Update anbietet.
+Lokal ausprobieren: `GRIFFBILD_DATA=/tmp/griffbild GRIFFBILD_PORT=8099 python3 homeassistant-griffbild/server.py`, dann http://localhost:8099/

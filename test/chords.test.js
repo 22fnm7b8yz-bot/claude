@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseChord, transposeChord, transposeText, extractChords, chordNotes, guitarChord, isChordLine,
-} from '../akkorde/chords.js';
+} from '../homeassistant-griffbild/app/chords.js';
 
 const names = (t, o) => chordNotes(t, o).notes.map((n) => n.name).join(' ');
 
@@ -58,7 +58,7 @@ test('findet Gitarrengriffe', () => {
   assert.deepEqual(guitarChord('G/H').frets, [null, 2, 0, 0, 0, 3]);
 });
 
-import { scaleNotes, diatonicChords } from '../akkorde/chords.js';
+import { scaleNotes, diatonicChords } from '../homeassistant-griffbild/app/chords.js';
 
 test('benennt Tonleitern richtig', () => {
   const n = (r, id, o) => scaleNotes(r, id, o).map((x) => x.name).join(' ');
@@ -80,14 +80,4 @@ test('findet leitereigene Akkorde', () => {
   assert.deepEqual(c.map((x) => x.seventh), ['Cmaj7', 'Dm7', 'Em7', 'Fmaj7', 'G7', 'Am7', 'Hm7b5']);
   assert.deepEqual(diatonicChords(9, 'harmonic').map((x) => x.triad), ['Am', 'Hdim', 'Caug', 'Dm', 'E', 'F', 'G#dim']);
   assert.deepEqual(diatonicChords(0, 'penta-major'), []);
-});
-
-import { readFileSync } from 'node:fs';
-
-test('Home-Assistant-Add-on enthält die aktuelle App (sonst scripts/sync-addon.sh ausführen)', () => {
-  for (const f of ['index.html', 'app.js', 'chords.js']) {
-    const src = readFileSync(new URL(`../akkorde/${f}`, import.meta.url), 'utf8');
-    const copy = readFileSync(new URL(`../homeassistant-griffbild/app/${f}`, import.meta.url), 'utf8');
-    assert.equal(copy, src, `${f} ist im Add-on veraltet`);
-  }
 });
