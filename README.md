@@ -276,3 +276,36 @@ nur im Browser des jeweiligen Geräts.
 | `zaehler/notify.js` | Home-Assistant-API, geplante Benachrichtigungen |
 | `zaehler/config.yaml`, `Dockerfile`, `DOCS.md` | Home-Assistant-Add-on (Ingress, Seitenleiste) |
 | `test/zaehler.test.js` | Tests (inkl. Server mit simuliertem Home Assistant) |
+
+---
+
+# Griffbild 🎸 – Home-Assistant-Add-on (`homeassistant-griffbild/`)
+
+Akkorde anzeigen und transponieren, als Add-on mit eigenem Eintrag in der Home-Assistant-Seitenleiste (Ingress).
+Lieder werden in `/data/songs.json` auf dem Home Assistant gespeichert und sind in dessen Backups enthalten.
+
+- Akkordfolge oder ganzes Lied (Akkordzeilen über dem Text) eingeben; **+ / −** transponiert alle Akkorde gleichzeitig, Liedtext bleibt unverändert und Akkorde bleiben über der richtigen Silbe
+- Griffbilder für Gitarre (offene Griffe, Barré, Slash-Akkorde) oder Klavier, mit Tönen und Intervallen; ▶ spielt den Akkord ab
+- Deutsche (H/B, Fis, Es …) oder internationale Schreibweise, Vorzeichen automatisch, ♯ oder ♭; Kapo-Hinweis
+- **Meine Lieder:** speichern (Titel, Akkorde, Transposition), Übersicht, Suche in Titeln und Akkorden, Öffnen, Löschen
+- **Griffbrett:** alle Töne eines Akkords bis zum 15. Bund, als Tonnamen oder Intervalle, mit markiertem Griff
+- **Tonleitern:** 18 gängige Tonleitern in jeder Tonart mit Klaviatur, Griffbrett, Schrittfolge und leitereigenen Akkorden
+- **Metronom:** 30–250 BPM, Taktarten 2/4 bis 12/8, Unterteilungen, Tempo tippen
+- **PDF:** transponierte Fassung mit Griffbildern (jsPDF liegt bei, funktioniert ohne Internet)
+- Links zur Websuche nach Akkordblättern (Ultimate Guitar, Google)
+
+## Installation
+
+*Einstellungen → Add-ons → Add-on-Store → ⋮ → Repositories* und `https://github.com/22fnm7b8yz-bot/claude`
+hinzufügen (falls schon für die anderen Add-ons eingetragen, nur „Nach Updates suchen“), dann **Griffbild** installieren, starten und „In Seitenleiste anzeigen“ einschalten.
+
+## Aufbau
+
+| Datei | Inhalt |
+| --- | --- |
+| `homeassistant-griffbild/config.yaml` | Add-on-Konfiguration (Ingress, Seitenleiste); bei Änderungen `version` erhöhen |
+| `homeassistant-griffbild/server.py` | Kleiner Server (nur Python-Standardbibliothek): liefert die App aus, speichert Lieder in `/data/songs.json` |
+| `homeassistant-griffbild/app/chords.js` | Akkorde erkennen, transponieren, Töne, Gitarrengriffe, Tonleitern (getestet in `test/chords.test.js`) |
+| `homeassistant-griffbild/app/app.js` | Oberfläche, Griffbilder, Ton, Metronom, PDF, Liederspeicher |
+
+Lokal ausprobieren: `GRIFFBILD_DATA=/tmp/griffbild GRIFFBILD_PORT=8099 python3 homeassistant-griffbild/server.py`, dann http://localhost:8099/
