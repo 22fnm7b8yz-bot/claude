@@ -323,7 +323,8 @@ Anzeigen **nebeneinander vergleichen** und als **Excel-Liste** herunterladen.
 | --- | --- |
 | **AutoScout24** | Trefferseiten der Webseite (eingebettete Next.js-Daten, 20 Autos pro Seite, mit Preisbewertung) |
 | **Kleinanzeigen** | Trefferseiten der Kategorie Autos (eingebettete Anzeigendaten, 25 pro Seite) |
-| mobile.de, Autohero, pkw.de | nur als Link – mobile.de blockt automatische Abfragen |
+| **mobile.de** | Versuch über die Trefferseite (eingebettete Daten, tolerant gelesen, Marke/Modell werden geprüft). mobile.de blockt automatische Abfragen meistens (aus Rechenzentren immer) – dann Hinweis mit Link samt Filtern |
+| Autohero, pkw.de | nur als Link |
 
 **Funktionen**
 - Marke (Liste) und Modell (Freitext mit Vorschlägen); „Golf“ findet auch Golf Plus/Sportsvan, „3er“ alle 3xx-Modelle,
@@ -338,6 +339,10 @@ Anzeigen **nebeneinander vergleichen** und als **Excel-Liste** herunterladen.
 - **Auswählen** (wie in der iPhone-Fotos-App): Autos antippen → **Excel**, **Vergleichen**, **Teilen**, **Merken**
 - **Excel**: Blatt *Autos* (47 Spalten, Links klickbar, Filter) und ab zwei Autos Blatt *Vergleich* (nebeneinander, farbig)
 - **Gemeinsame Merkliste** mit Notizen auf dem Server; Suche steckt in der Adresszeile (Lesezeichen/teilen)
+- **Gespeicherte Suchen** pro Home-Assistant-Benutzer (Reiter *Gespeichert*): alle auf einmal prüfen, Anzahl neuer
+  Angebote, neue Autos in der Liste mit **NEU** markiert
+- Design im Stil eines Fahrzeugportals: Filterspalte links, Trefferkarten im Querformat mit Eckdaten-Symbolen und Preis
+  rechts; am Handy Karten hochkant, Filter nach der Suche eingeklappt, Tab-Leiste unten; Dunkelmodus
 
 ## Starten
 
@@ -355,6 +360,8 @@ Updates: `version` in `autos/config.yaml` erhöhen. Ohne Home Assistant: `docker
 | `autos/server.js` | Server: Portale parallel abfragen, mischen, Dubletten, Details, Export, Merkliste, Oberfläche |
 | `autos/lib/autoscout.js` | AutoScout24: Such-URL, Trefferliste, Detailseite |
 | `autos/lib/kleinanzeigen.js` | Kleinanzeigen: Ort-ID, Modelle, Such-URL, Trefferliste, Detailseite |
+| `autos/lib/mobile.js` | mobile.de: Such-URL, Trefferliste (tolerant), Sperre erkennen, Marken-/Modellprüfung |
+| `autos/lib/benutzer.js` | Gespeicherte Suchen und „gesehen“-Listen pro Benutzer |
 | `autos/lib/common.js` | Zahlen/Daten lesen, Filter, Sortierung, Dubletten, Vergleich, Text zum Teilen (Server und Browser) |
 | `autos/lib/export.js`, `xlsx.js` | Excel mit Blatt „Autos“ und „Vergleich“ (eigener .xlsx-Schreiber, mehrere Blätter, Farben) |
 | `autos/lib/merkliste.js`, `geo.js` | Gemeinsame Merkliste; Ort → Koordinaten (OpenStreetMap) |

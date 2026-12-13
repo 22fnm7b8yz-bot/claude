@@ -1,16 +1,17 @@
 # Autosuche
 
-Sucht Gebrauchtwagen auf **AutoScout24** und **Kleinanzeigen** gleichzeitig, zeigt alle Anzeigen in einer
+Sucht Gebrauchtwagen auf **AutoScout24**, **Kleinanzeigen** und – soweit es sich abfragen lässt – **mobile.de** gleichzeitig, zeigt alle Anzeigen in einer
 gemeinsamen Liste, vergleicht ausgewählte Autos nebeneinander und speichert sie als **Excel-Liste**.
 
 ## Benutzung
 
 Nach dem Start erscheint **Autosuche** in der Seitenleiste von Home Assistant (für alle Benutzer).
 
-1. **Marke** wählen, **Modell** eintippen (Vorschläge erscheinen), optional Ort/PLZ mit Umkreis, Preis,
-   Erstzulassung, Kilometer, Kraftstoff, Getriebe. Unter „Weitere Filter“: PS, Karosserie, nur Privat,
-   Wörter, die vorkommen müssen oder nicht dürfen, Anzahl Seiten je Portal.
-2. **Suchen** – beide Portale werden live abgefragt. Dasselbe Auto auf beiden Portalen wird zusammengefasst
+1. In der Filterspalte (am Handy oben, nach der Suche eingeklappt – „Filter ändern“) **Marke** wählen,
+   **Modell** eintippen (Vorschläge erscheinen), optional Ort/PLZ mit Umkreis, Preis, Erstzulassung,
+   Kilometer, PS, Kraftstoff, Getriebe. Unter „Weitere Filter“: Karosserie, nur Privat, Wörter, die
+   vorkommen müssen oder nicht dürfen, Anzahl Seiten je Portal, Portale an/aus.
+2. **Angebote suchen** – die Portale werden live abgefragt. Dasselbe Auto auf beiden Portalen wird zusammengefasst
    („auch bei …“). AutoScout24 liefert zusätzlich eine Preisbewertung (Top-Preis … Hoher Preis).
 3. **Vergleichen**: bei einem Auto auf „⇄ vergleichen“ tippen, oder **Auswählen** → mehrere Autos antippen →
    **Vergleichen**. Im Reiter *Vergleich* stehen bis zu 8 Autos nebeneinander. Die App lädt dafür die
@@ -22,10 +23,17 @@ Nach dem Start erscheint **Autosuche** in der Seitenleiste von Home Assistant (f
    Autos das Blatt *Vergleich* (Autos nebeneinander, beste/schlechteste Werte farbig).
 5. **Merkliste**: gemeinsam für alle Benutzer, mit Notizen. Liegt auf dem Home-Assistant-Rechner
    (in Backups enthalten). Der Vergleich liegt dagegen im jeweiligen Browser.
+6. **Suchen speichern**: unter dem Suchen-Knopf auf **☆ Suche speichern** tippen. Im Reiter *Gespeichert*
+   stehen alle gespeicherten Suchen – jeder Home-Assistant-Benutzer hat seine eigenen. **Alle auf neue
+   Angebote prüfen** fragt sie nacheinander ab und zählt, was seit dem letzten Anzeigen dazugekommen ist;
+   beim Öffnen sind diese Autos mit **NEU** markiert („nur neue zeigen“ blendet den Rest aus).
 
-**mobile.de** lässt keine automatischen Abfragen zu – unter der Trefferliste gibt es einen Link, der mobile.de
-mit Preis, Erstzulassung, Kilometer, Kraftstoff und Getriebe öffnet (bei VW, BMW, Mercedes, Audi, Opel,
-Ford und Porsche auch mit Marke).
+**mobile.de** schützt sich stark gegen automatische Abfragen. Die App versucht es bei jeder Suche (Marke nötig);
+wird sie abgewiesen, steht in der Zusammenfassung „lässt keine automatische Abfrage zu“ mit einem Link, der
+mobile.de mit Marke, Preis, Erstzulassung, Kilometer, PS, Kraftstoff, Getriebe und Ort öffnet (das Modell
+dort bitte selbst wählen). Kommt die Abfrage durch, erscheinen die Autos in der Liste (ohne Detail-Vergleich);
+Autos, deren Titel nicht zur gewählten Marke bzw. zum Modell passt, werden zur Sicherheit verworfen.
+Wer mobile.de gar nicht will, schaltet es unter „Weitere Filter → Portale“ aus.
 
 ## Optional: direkter Zugriff ohne Home Assistant
 
@@ -35,5 +43,5 @@ Unter **Netzwerk** in den Add-on-Einstellungen kann Port `8092` freigegeben werd
 ## Hinweise
 
 - Abfragen gehen von deinem Internetanschluss aus und werden 5 Minuten zwischengespeichert.
-- Ändert ein Portal seine Seite, kann es vorübergehend ausfallen – die App zeigt das an, das andere läuft weiter.
+- Ändert ein Portal seine Seite, kann es vorübergehend ausfallen – die App zeigt das an, die anderen laufen weiter.
 - Für die private Autosuche gedacht; die Nutzungsbedingungen der Portale gelten weiterhin.

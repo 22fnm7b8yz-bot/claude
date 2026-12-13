@@ -6,7 +6,9 @@ import {
 } from '../autos/lib/common.js';
 import * as autoscout from '../autos/lib/autoscout.js';
 import * as kleinanzeigen from '../autos/lib/kleinanzeigen.js';
+import * as mobile from '../autos/lib/mobile.js';
 import { cleanListing, createMerkliste } from '../autos/lib/merkliste.js';
+import { cleanUserData, createBenutzerDaten } from '../autos/lib/benutzer.js';
 import { exportXlsx } from '../autos/lib/export.js';
 import { runSearch, createServer } from '../autos/server.js';
 import { mkdtemp } from 'node:fs/promises';
@@ -425,7 +427,7 @@ test('Excel: Blatt "Autos" und ab zwei Autos Blatt "Vergleich"', () => {
 
 test('Server: Export per POST, Download per GET, Merkliste, Fehler', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'autos-'));
-  const server = createServer({ merkliste: createMerkliste(path.join(dir, 'm.json')), fetch: fakeFetch() });
+  const server = createServer({ merkliste: createMerkliste(path.join(dir, 'm.json')), benutzer: createBenutzerDaten(path.join(dir, 'b')), fetch: fakeFetch() });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
@@ -452,7 +454,107 @@ test('Server: Export per POST, Download per GET, Merkliste, Fehler', async () =>
     assert.match(await res.text(), /<title>Autosuche<\/title>/);
     res = await fetch(`${base}/lib/common.js`);
     assert.equal(res.status, 200);
+    // gespeicherte Suchen: getrennt pro Home-Assistant-Benutzer
+    const saved = [{ name: 'Golf München', query: 'marke=volkswagen&modell=Golf', lastNew: 3 }];
+    res = await fetch(`${base}/api/benutzer`, { method: 'PUT', body: JSON.stringify({ saved, seen: { abc: ['autoscout:x1'] } }), headers: { 'X-Remote-User-Id': 'anna1' } });
+    assert.equal(res.status, 200);
+    res = await fetch(`${base}/api/benutzer`, { headers: { 'X-Remote-User-Id': 'anna1', 'X-Remote-User-Display-Name': 'Anna' } });
+    const anna = await res.json();
+    assert.equal(anna.saved[0].name, 'Golf München');
+    assert.deepEqual(anna.seen, { abc: ['autoscout:x1'] });
+    assert.equal(anna.user, 'Anna');
+    res = await fetch(`${base}/api/benutzer`, { headers: { 'X-Remote-User-Id': 'ben2' } });
+    assert.deepEqual((await res.json()).saved, []);
   } finally {
     server.close();
   }
+});
+
+// ---------- mobile.de ----------
+function moPage(ads) {
+  const state = { search: { srp: { data: { searchResults: { items: ads, numResultsTotal: 1234 } } } } };
+  return `<html><head></head><body><script>window.__INITIAL_STATE__ = ${JSON.stringify(state)};</script>
+    <h1>1.234 Angebote</h1></body></html>`;
+}
+const moAd = (o = {}) => ({
+  id: 401234567, make: 'Volkswagen', model: 'Golf', title: 'Volkswagen Golf 1.5 TSI Life', subTitle: 'Navi, ACC',
+  relativeUrl: '/fahrzeuge/details.html?id=401234567', price: { gross: '18.990 €', grossAmount: 18990 },
+  attr: { fr: '03/2021', ml: '45.000 km', pw: '96 kW (131 PS)', ft: 'Benzin', tr: 'Schaltgetriebe' },
+  contactInfo: { location: 'DE-80331 München', name: 'Autohaus Muster', sellerType: 'DEALER' },
+  previewImage: { src: 'https://img.classistatic.de/api/v1/mo-prod/images/ab/abc?rule=mo-360.jpg' },
+  priceRating: { rating: 'GOOD_PRICE' }, numImages: 12, ...o,
+});
+
+test('mobile.de: Such-URL mit Marke, Preis, EZ, km, Leistung, Ort', () => {
+  const u = new URL(mobile.buildUrl(crit({ marke: 'volkswagen', preisMax: '20000', ezMin: '2018', kmMax: '100000', psMin: '150', kraftstoff: 'diesel', nurPrivat: '1', ort: 'München' }),
+    { geo: { lat: 48.1, lon: 11.5, plz: '80331' }, page: 2 }));
+  assert.equal(u.host, 'suchen.mobile.de');
+  assert.equal(u.searchParams.get('ms'), '25200;;;');
+  assert.equal(u.searchParams.get('p'), ':20000');
+  assert.equal(u.searchParams.get('fr'), '2018:');
+  assert.equal(u.searchParams.get('ml'), ':100000');
+  assert.equal(u.searchParams.get('pw'), '110:');
+  assert.equal(u.searchParams.get('st'), 'FSBO');
+  assert.equal(u.searchParams.get('rd'), '50');
+  assert.equal(u.searchParams.get('pageNumber'), '2');
+});
+
+test('mobile.de: Trefferliste aus den eingebetteten Daten lesen', () => {
+  const r = mobile.parse(moPage([moAd(), moAd({ id: 2, title: 'Volkswagen Golf GTI', contactInfo: { location: 'DE-50667 Köln', sellerType: 'PRIVATE' } })]));
+  assert.equal(r.total, 1234);
+  assert.equal(r.listings.length, 2);
+  const a = r.listings[0];
+  assert.equal(a.id, 'mobile:401234567');
+  assert.equal(a.url, 'https://suchen.mobile.de/fahrzeuge/details.html?id=401234567');
+  assert.equal(a.price, 18990);
+  assert.equal(a.firstReg, '2021-03');
+  assert.equal(a.mileage, 45000);
+  assert.equal(a.ps, 131);
+  assert.equal(a.fuel, 'benzin');
+  assert.equal(a.gear, 'manuell');
+  assert.equal(a.zip, '80331');
+  assert.equal(a.city, 'München');
+  assert.equal(a.priceRating, 'good-price');
+  assert.equal(a.provider, 'Autohaus Muster');
+  assert.equal(r.listings[1].private, true);
+  assert.throws(() => mobile.parse('<html><title>Zugriff verweigert</title></html>'), (e) => e.blocked);
+});
+
+test('mobile.de: falsche Marke und Modell werden aussortiert', async () => {
+  const fetch = async () => new Response(moPage([moAd(), moAd({ id: 3, title: 'Volkswagen Polo', model: 'Polo' })]));
+  const r = await mobile.search(crit({ marke: 'volkswagen', modell: 'Golf', seiten: '1' }), null, { fetch });
+  assert.deepEqual(r.listings.map((l) => l.id), ['mobile:401234567']);
+  const wrong = async () => new Response(moPage([moAd({ title: 'Opel Astra', make: 'Opel' }), moAd({ id: 4, title: 'Opel Corsa', make: 'Opel' })]));
+  await assert.rejects(mobile.search(crit({ marke: 'volkswagen', seiten: '1' }), null, { fetch: wrong }), /Marke passt nicht/);
+  await assert.rejects(mobile.search(crit({ modell: 'Golf' }), null, { fetch }), /Marke wählen/);
+});
+
+test('runSearch: mobile.de gesperrt → Hinweis mit Link, die anderen Portale laufen', async () => {
+  const base = fakeFetch();
+  const fetch = async (url) => (String(url).includes('mobile.de') ? new Response('Zugriff verweigert', { status: 403 }) : base(url));
+  const d = await runSearch(crit({ marke: 'volkswagen', modell: 'Golf' }), ['autoscout', 'kleinanzeigen', 'mobile'], { fetch });
+  const mo = d.sources.find((s) => s.id === 'mobile');
+  assert.equal(mo.ok, false);
+  assert.equal(mo.blocked, true);
+  assert.match(mo.url, /^https:\/\/suchen\.mobile\.de\/fahrzeuge\/search\.html\?.*ms=25200/);
+  assert.equal(d.listings.length, 2);
+});
+
+test('runSearch: dieselbe Anzeige nur einmal', async () => {
+  const fetch = async (url) => (String(url).includes('kleinanzeigen.de/s-autos')
+    ? new Response(kaPage([kaAd({ id: 7 }), kaAd({ id: 7 }), kaAd({ id: 8 })], '1')) : fakeFetch()(url));
+  const d = await runSearch(crit({ marke: 'volkswagen', modell: 'Golf' }), ['kleinanzeigen'], { fetch });
+  assert.deepEqual(d.listings.map((l) => l.id), ['kleinanzeigen:7', 'kleinanzeigen:8']);
+});
+
+test('Benutzerdaten: nur erlaubte Werte, Grenzen', () => {
+  const d = cleanUserData({
+    saved: [{ name: 'x'.repeat(300), query: 'marke=bmw', lastNew: 2, evil: 1 }, { name: 'leer' }],
+    seen: { k: ['autoscout:abc', 'javascript:alert(1)', 5] }, hidden: ['a'],
+  });
+  assert.equal(d.saved.length, 1);
+  assert.equal(d.saved[0].name.length, 120);
+  assert.equal(d.saved[0].evil, undefined);
+  assert.deepEqual(d.seen.k, ['autoscout:abc']);
+  assert.equal(d.hidden, undefined);
 });
