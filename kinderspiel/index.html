@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Spielzeit</title>
+<meta name="claude:search" content="Ein kleines Spielset für Kleinkinder ab etwa vier Jahren, gedacht für Wartezeiten unterwegs. Vier Spiele ohne Lesen: Ballons platzen lassen, Tier-Memory, Schattenraten mit gesprochenen Tiernamen und Malen mit dem Finger. Bunte Himmel-Optik mit großen Knöpfen, Tönen, Konfetti und gesammelten Sternen, ohne Verlieren.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--sky:light-dark(#8fd8ff,#1a2760);--sky2:light-dark(#c9eeff,#24357a);--ink:light-dark(#1d2b53,#f4f7ff);--tile:light-dark(#fff,#2d3f8a);--sun:#ffd23f;--red:#ff5a5f;--grass:light-dark(#7ed957,#3f8f3a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:linear-gradient(var(--sky),var(--sky2));color:var(--ink);font:17px/1.4 Fredoka,"Comic Sans MS",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:manipulation;display:flex;flex-direction:column;height:100dvh}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+button:focus-visible{outline:4px solid var(--sun);outline-offset:3px}
+header{display:flex;align-items:center;gap:12px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top))}
+header h1{flex:1;margin:0;font-size:28px;font-weight:700;line-height:1.05}
+.rb{width:54px;height:54px;border-radius:50%;background:var(--tile);display:grid;place-items:center;box-shadow:0 4px 0 #0002}
+.rb svg{width:30px;height:30px}
+.stars{display:flex;align-items:center;gap:6px;background:var(--sun);color:#1d2b53;font-weight:700;font-size:24px;padding:6px 16px 6px 10px;border-radius:30px;box-shadow:0 4px 0 #0002}
+.stars svg{width:30px;height:30px}
+.stars.bump{animation:bump .4s}
+@keyframes bump{50%{transform:scale(1.3)}}
+main{flex:1;position:relative;display:flex;flex-direction:column}
+section{flex:1;display:flex;flex-direction:column;position:relative}
+#menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:8px 16px 20px;align-content:center;max-width:720px;width:100%;margin:0 auto}
+.tile{background:var(--tile);border-radius:28px;padding:14px 10px 12px;display:flex;flex-direction:column;align-items:center;gap:6px;box-shadow:0 6px 0 #0002;font-size:20px;font-weight:700;transition:transform .1s}
+.tile:active{transform:translateY(4px);box-shadow:0 2px 0 #0002}
+.tile svg{width:100%;max-width:150px;aspect-ratio:1;height:auto}
+.hill{position:absolute;left:-10%;right:-10%;bottom:-60px;height:120px;background:var(--grass);border-radius:50%;z-index:-1}
+#ballons{overflow:hidden;touch-action:none}
+.bal{position:absolute;bottom:0;width:90px;will-change:transform}
+.bal svg{width:100%;height:auto;display:block;pointer-events:none}
+.big{font-size:22px;text-align:center;margin:6px 16px;font-weight:700}
+#mem{flex:1;display:grid;gap:12px;padding:12px 16px 24px;align-content:center;justify-content:center;width:100%;max-width:620px;margin:0 auto}
+.card{aspect-ratio:3/4;perspective:600px}
+.card .in{position:relative;width:100%;height:100%;transition:transform .35s;transform-style:preserve-3d}
+.card.open .in{transform:rotateY(180deg)}
+.card .f,.card .b{position:absolute;inset:0;border-radius:18px;backface-visibility:hidden;-webkit-backface-visibility:hidden;display:grid;place-items:center;box-shadow:0 5px 0 #0002}
+.card .f{background:var(--red) radial-gradient(circle,#fff6 18%,transparent 20%) 0 0/28px 28px}
+.card .b{background:var(--tile);transform:rotateY(180deg);font-size:clamp(34px,11vw,64px)}
+.card.done .b{background:var(--sun)}
+#shadow{display:grid;place-items:center;flex:1}
+.target{display:flex;flex-direction:column;align-items:center;gap:8px}
+.sil{font-size:clamp(90px,26vw,150px);line-height:1;filter:brightness(0) opacity(.75);transition:filter .4s}
+.sil.on{filter:none;animation:bump .5s}
+.say{display:flex;align-items:center;gap:8px;background:var(--tile);border-radius:30px;padding:8px 18px;font-size:22px;font-weight:700;box-shadow:0 4px 0 #0002;min-height:48px}
+.say svg{width:28px;height:28px}
+#opts{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;padding:10px 16px 30px}
+.opt{width:clamp(88px,26vw,130px);aspect-ratio:1;border-radius:26px;background:var(--tile);font-size:clamp(52px,15vw,80px);box-shadow:0 6px 0 #0002;display:grid;place-items:center}
+.opt.no{animation:shake .4s}
+.opt.yes{background:var(--sun)}
+@keyframes shake{25%{transform:translateX(-10px) rotate(-6deg)}75%{transform:translateX(10px) rotate(6deg)}}
+#malen{padding:0 12px 12px;gap:10px}
+#cv{flex:1;width:100%;background:#fff;border-radius:22px;touch-action:none;box-shadow:0 5px 0 #0002}
+.pal{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.dot{width:48px;height:48px;border-radius:50%;border:4px solid #fff;box-shadow:0 3px 0 #0003}
+.dot.sel{transform:scale(1.2);border-color:var(--ink)}
+.fx{position:fixed;left:0;top:0;width:14px;height:14px;border-radius:3px;pointer-events:none;z-index:9}
+@media(prefers-reduced-motion:reduce){.card .in,.sil{transition:none}.stars.bump,.sil.on,.opt.no{animation:none}}
+</style>
+</head>
+<body>
+<header>
+  <button class="rb" id="home" aria-label="Zurück zum Menü" hidden><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z" fill="#ff5a5f"/></svg></button>
+  <h1 id="ttl">Spielzeit</h1>
+  <div class="stars" id="stars" aria-label="Sterne"><svg viewBox="0 0 24 24"><path d="m12 2 3 6.5 7 .8-5.2 4.8 1.4 7L12 17.6 5.8 21l1.4-7L2 9.3l7-.8z" fill="#ff8c1a"/></svg><span id="sc">0</span></div>
+  <button class="rb" id="mute" aria-label="Ton an oder aus"></button>
+</header>
+<main>
+  <section id="menu">
+    <button class="tile" data-go="ballons"><svg viewBox="0 0 120 120"><g id="tb"></g></svg>Ballons</button>
+    <button class="tile" data-go="memory"><svg viewBox="0 0 120 120"><rect x="14" y="24" width="48" height="66" rx="10" fill="#ff5a5f" transform="rotate(-10 38 57)"/><rect x="58" y="26" width="48" height="66" rx="10" fill="#ffd23f" stroke="#1d2b53" stroke-width="3" transform="rotate(8 82 59)"/><text x="82" y="70" font-size="34" text-anchor="middle" transform="rotate(8 82 59)">🐶</text></svg>Memory</button>
+    <button class="tile" data-go="schatten"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" fill="#ffd23f"/><text x="60" y="80" font-size="58" text-anchor="middle" style="filter:brightness(0)">🦊</text></svg>Schatten</button>
+    <button class="tile" data-go="malen"><svg viewBox="0 0 120 120"><path d="M14 80q20-50 40-10t40-20" stroke="#ff5a5f" stroke-width="12" fill="none" stroke-linecap="round"/><path d="M18 100q30-20 50 0t36-10" stroke="#3aa0ff" stroke-width="12" fill="none" stroke-linecap="round"/><circle cx="92" cy="30" r="14" fill="#7ed957"/></svg>Malen</button>
+    <div class="hill"></div>
+  </section>
+
+  <section id="ballons" hidden><p class="big">Tipp die Ballons an!</p></section>
+
+  <section id="memory" hidden><div id="mem"></div></section>
+
+  <section id="schatten" hidden>
+    <div id="shadow"><div class="target"><div class="sil" id="sil"></div><button class="say" id="ask"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="#ff5a5f"/><path d="M16 8q3 4 0 8M18.5 5.5q5 6.5 0 13" stroke="#ff5a5f" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span id="q"></span></button></div></div>
+    <div id="opts"></div>
+  </section>
+
+  <section id="malen" hidden>
+    <canvas id="cv"></canvas>
+    <div class="pal" id="pal"></div>
+  </section>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const COLS=['#ff5a5f','#ff9f1c','#ffd23f','#7ed957','#3aa0ff','#9b5de5','#ff70c8'];
+const ANIMALS=[['🐶','der Hund'],['🐱','die Katze'],['🐰','der Hase'],['🦊','der Fuchs'],['🐻','der Bär'],['🐼','der Panda'],['🐸','der Frosch'],['🐷','das Schwein'],['🐵','der Affe'],['🦁','der Löwe'],['🐮','die Kuh'],['🐔','das Huhn'],['🐘','der Elefant'],['🦒','die Giraffe']];
+const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const rnd=a=>a[Math.random()*a.length|0];
+const balloon=c=>`<svg viewBox="0 0 60 96"><path d="M30 2C14 2 4 15 4 31c0 18 15 31 26 35 11-4 26-17 26-35C56 15 46 2 30 2z" fill="${c}"/><ellipse cx="19" cy="20" rx="6" ry="11" fill="#fff" opacity=".45"/><path d="M25 70h10l-5-5z" fill="${c}"/><path d="M30 70q-7 9 0 24" stroke="#0005" stroke-width="1.5" fill="none"/></svg>`;
+$('#tb').innerHTML=`<g transform="translate(4 18) scale(.85)">${balloon('#ff5a5f')}</g><g transform="translate(34 6) scale(.9)">${balloon('#3aa0ff')}</g><g transform="translate(64 24) scale(.8)">${balloon('#ffd23f')}</g>`;
+
+/* Ton */
+let muted=false;try{muted=localStorage.getItem('spiel-mute')==='1'}catch(e){}
+let ac;
+const audio=()=>{try{if(!ac)ac=new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(e){}return ac};
+function tone(f,d=.15,type='sine',v=.18,to){if(muted)return;const a=audio();if(!a)return;const t=a.currentTime,o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(to)o.frequency.exponentialRampToValueAtTime(to,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+d+.02)}
+const pop=()=>{tone(900,.12,'triangle',.22,180);tone(300,.08,'square',.05,80)};
+const yay=()=>[523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f,.18,'triangle',.16),i*90));
+const ding=()=>{tone(784,.12,'triangle',.15);setTimeout(()=>tone(1175,.2,'triangle',.15),90)};
+const oops=()=>tone(260,.25,'sine',.12,170);
+function say(t){if(muted||!window.speechSynthesis)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';u.rate=.9;u.pitch=1.2;speechSynthesis.speak(u)}catch(e){}}
+const muteBtn=$('#mute');
+const drawMute=()=>{muteBtn.innerHTML=`<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>${muted?'<path d="m16 9 6 6m0-6-6 6" stroke="#ff5a5f" stroke-width="2.4" stroke-linecap="round"/>':'<path d="M16 8q3 4 0 8M18.5 5.5q5 6.5 0 13" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>'}</svg>`;};
+muteBtn.onclick=()=>{muted=!muted;try{localStorage.setItem('spiel-mute',muted?'1':'0')}catch(e){}if(muted&&window.speechSynthesis)speechSynthesis.cancel();drawMute();ding()};
+drawMute();
+
+/* Sterne + Konfetti */
+let stars=0;try{stars=+localStorage.getItem('spiel-sterne')||0}catch(e){}
+const sc=$('#sc');sc.textContent=stars;
+function star(n=1){stars+=n;sc.textContent=stars;const s=$('#stars');s.classList.remove('bump');void s.offsetWidth;s.classList.add('bump');try{localStorage.setItem('spiel-sterne',stars)}catch(e){}}
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function burst(x,y,n=16){if(calm)return;for(let i=0;i<n;i++){const d=document.createElement('div');d.className='fx';d.style.background=rnd(COLS);document.body.appendChild(d);const a=Math.random()*Math.PI*2,r=60+Math.random()*110;d.animate([{transform:`translate(${x}px,${y}px) rotate(0)`,opacity:1},{transform:`translate(${x+Math.cos(a)*r}px,${y+Math.sin(a)*r+60}px) rotate(${Math.random()*720}deg)`,opacity:0}],{duration:700+Math.random()*400,easing:'cubic-bezier(.2,.7,.4,1)'}).onfinish=()=>d.remove()}}
+const center=el=>{const r=el.getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2]};
+
+/* Navigation */
+const NAMES={menu:'Spielzeit',ballons:'Ballons',memory:'Memory',schatten:'Schatten',malen:'Malen'};
+let cur='menu';
+function go(id){cur=id;for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!==id;$('#home').hidden=id==='menu';$('#ttl').textContent=NAMES[id];stopBalloons();if(window.speechSynthesis)speechSynthesis.cancel();({ballons:startBalloons,memory:newMemory,schatten:newRound,malen:sizeCanvas}[id]||(()=>{}))()}
+for(const b of document.querySelectorAll('[data-go]'))b.onclick=()=>{audio();ding();go(b.dataset.go)};
+$('#home').onclick=()=>{ding();go('menu')};
+
+/* Ballons */
+const bf=$('#ballons');let timer;
+function spawn(){if(bf.querySelectorAll('.bal').length>7)return;const b=document.createElement('button');b.className='bal';const gold=Math.random()<.12;b.innerHTML=balloon(gold?'#ffc400':rnd(COLS));b.setAttribute('aria-label','Ballon');const w=bf.clientWidth,h=bf.clientHeight,s=.8+Math.random()*.5;b.style.width=(80*s)+'px';b.style.left=Math.random()*(w-80*s)+'px';bf.appendChild(b);const sway=(Math.random()-.5)*60;const an=b.animate([{transform:'translateY(110%)'},{transform:`translate(${sway}px,${-h*.5}px)`},{transform:`translate(${-sway}px,${-h-140}px)`}],{duration:6000+Math.random()*4000});an.onfinish=()=>b.remove();b.onpointerdown=e=>{e.preventDefault();const[x,y]=center(b);pop();burst(x,y,gold?30:14);star(gold?3:1);if(gold)yay();b.remove()}}
+function startBalloons(){spawn();timer=setInterval(spawn,850)}
+function stopBalloons(){clearInterval(timer);for(const b of bf.querySelectorAll('.bal'))b.remove()}
+
+/* Memory */
+let lvl=0,open=[],lock=false,found=0,pairs=3;
+const mem=$('#mem');
+function newMemory(){pairs=[3,4,6][lvl];open=[];found=0;lock=false;const pick=shuffle(ANIMALS).slice(0,pairs);const cards=shuffle([...pick,...pick]);const cols=cards.length<=6?3:4;mem.style.gridTemplateColumns=`repeat(${cols},minmax(0,${cards.length>8?'110px':'130px'}))`;mem.innerHTML=cards.map(a=>`<button class="card" data-a="${a[0]}" aria-label="Karte"><div class="in"><div class="f"></div><div class="b">${a[0]}</div></div></button>`).join('')}
+mem.onclick=e=>{const c=e.target.closest('.card');if(!c||lock||c.classList.contains('open'))return;tone(600,.08,'triangle',.12);c.classList.add('open');open.push(c);if(open.length<2)return;const[a,b]=open;open=[];if(a.dataset.a===b.dataset.a){setTimeout(()=>{a.classList.add('done');b.classList.add('done');ding();star();burst(...center(b),10);if(++found===pairs){yay();say('Super gemacht!');burst(innerWidth/2,innerHeight/2,40);lvl=Math.min(lvl+1,2);setTimeout(()=>cur==='memory'&&newMemory(),2200)}},350)}else{lock=true;setTimeout(()=>{a.classList.remove('open');b.classList.remove('open');lock=false},1000)}};
+
+/* Schatten */
+let target,streak=0,busy=false;
+const sil=$('#sil'),opts=$('#opts');
+const ask=()=>say(`Wo ist ${target[1]}?`);
+function newRound(){busy=false;const n=streak>=4?4:3;const pick=shuffle(ANIMALS).slice(0,n);let t;do t=rnd(pick);while(target&&t===target&&n>1);target=t;sil.textContent=t[0];sil.classList.remove('on');$('#q').textContent=`Wo ist ${t[1]}?`;opts.innerHTML=pick.map(a=>`<button class="opt" data-a="${a[0]}" aria-label="${a[1]}">${a[0]}</button>`).join('');setTimeout(()=>cur==='schatten'&&ask(),300)}
+$('#ask').onclick=ask;
+opts.onclick=e=>{const o=e.target.closest('.opt');if(!o||busy)return;if(o.dataset.a===target[0]){busy=true;streak++;o.classList.add('yes');sil.classList.add('on');yay();star();burst(...center(o),24);say(rnd(['Toll!','Richtig!','Super!','Prima!'])+' Das ist '+target[1]+'.');setTimeout(()=>cur==='schatten'&&newRound(),2200)}else{oops();o.classList.remove('no');void o.offsetWidth;o.classList.add('no')}};
+
+/* Malen */
+const cv=$('#cv'),cx=cv.getContext('2d');let pen=COLS[0],last=null;
+const PAL=[...COLS,'#1d2b53','#8b5a2b'];
+$('#pal').innerHTML=PAL.map((c,i)=>`<button class="dot${i?'':' sel'}" style="background:${c}" data-c="${c}" aria-label="Farbe"></button>`).join('')+`<button class="rb" id="clr" aria-label="Alles löschen"><svg viewBox="0 0 24 24"><path d="M6 7h12l-1 14H7zM4 7h16M9 7V4h6v3" stroke="#ff5a5f" stroke-width="2.2" fill="none" stroke-linejoin="round"/></svg></button>`;
+$('#pal').onclick=e=>{const d=e.target.closest('.dot');if(d){pen=d.dataset.c;for(const x of document.querySelectorAll('.dot'))x.classList.toggle('sel',x===d);tone(700,.08,'triangle',.1);return}if(e.target.closest('#clr')){const r=cv.getBoundingClientRect();pop();burst(r.left+r.width/2,r.top+r.height/2,30);cx.clearRect(0,0,cv.width,cv.height)}};
+function sizeCanvas(){const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;const w=Math.round(r.width*dpr),h=Math.round(r.height*dpr);if(!w||!h||(w===cv.width&&h===cv.height))return;const old=document.createElement('canvas');old.width=cv.width;old.height=cv.height;old.getContext('2d').drawImage(cv,0,0);cv.width=w;cv.height=h;cx.drawImage(old,0,0)}
+const ro=new ResizeObserver(()=>cur==='malen'&&sizeCanvas());ro.observe(cv);
+const pt=e=>{const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;return[(e.clientX-r.left)*d,(e.clientY-r.top)*d]};
+function line(a,b){const d=devicePixelRatio||1;cx.strokeStyle=pen;cx.fillStyle=pen;cx.lineWidth=16*d;cx.lineCap='round';cx.beginPath();cx.moveTo(...a);cx.lineTo(...b);cx.stroke()}
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);last=pt(e);line(last,last)};
+cv.onpointermove=e=>{if(!last)return;const p=pt(e);line(last,p);last=p};
+cv.onpointerup=cv.onpointercancel=()=>{last=null};
+}
+</script>
+</body>
+</html>
