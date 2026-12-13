@@ -457,3 +457,8 @@ dialog form.wide .btns { border-top: 1px solid var(--line); }
 .model-chips .chip span { padding: 4px 10px; font-size: 12.5px; }
 .model-chips .link { padding: 4px 6px; }
 .summary .sources .fail { color: var(--red); }
+
+/* Ausstattung */
+#aus-count:not(:empty) { margin-left: auto; margin-right: 10px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
+  background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+#aus-box .hint { margin: 0; font-size: 12px; line-height: 1.4; }

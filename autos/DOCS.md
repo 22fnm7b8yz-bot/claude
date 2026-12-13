@@ -19,6 +19,11 @@ Nach dem Start erscheint **Autosuche** in der Seitenleiste von Home Assistant (f
      (z. B. VW Golf GTI). Damit geht auch eine Suche **ohne Marke**, etwa „Kombi, Diesel, bis 15.000 €,
      aber ohne Fiat und Dacia“ – dann muss mindestens ein Filter gesetzt sein; mobile.de wird ohne Marke
      nicht abgefragt.
+   - **Ausstattung** („Muss haben“): z. B. Panoramadach, Anhängerkupplung, Sitzheizung, Standheizung,
+     Leder, ACC, Rückfahrkamera, LED, Head-up-Display, CarPlay, Allrad, Scheckheft, Nichtraucher.
+     AutoScout24 und Kleinanzeigen filtern das direkt (Kleinanzeigen teils über ein Suchwort im
+     Anzeigentext); was ein Portal nicht kann, prüft die App im Titel, in der Beschreibung bzw. in der
+     Ausstattungsliste. Kleinanzeigen unterscheidet nicht zwischen Schiebe- und Panoramadach.
 2. **Angebote suchen** – die Portale werden live abgefragt. Dasselbe Auto auf beiden Portalen wird zusammengefasst
    („auch bei …“). AutoScout24 liefert zusätzlich eine Preisbewertung (Top-Preis … Hoher Preis).
 3. **Vergleichen**: bei einem Auto auf „⇄ vergleichen“ tippen, oder **Auswählen** → mehrere Autos antippen →

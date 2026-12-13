@@ -1,6 +1,6 @@
 // Kleinanzeigen (Kategorie Autos) – liest die Trefferliste der Webseite. Die Seite enthält die
 // Anzeigen als eingebettete Daten (astro-island "props"). Modelle, Ort-IDs und Detailseiten ebenso.
-import { parseNumber, parseMonth, parsePower, parseGermanDate, fuelKey, gearKey, clean, decodeEntities, norm, containsModel, KRAFTSTOFFE, GETRIEBE, KAROSSERIEN } from './common.js';
+import { parseNumber, parseMonth, parsePower, parseGermanDate, fuelKey, gearKey, clean, decodeEntities, norm, containsModel, KRAFTSTOFFE, GETRIEBE, KAROSSERIEN, AUSSTATTUNG } from './common.js';
 
 export const id = 'kleinanzeigen';
 export const name = 'Kleinanzeigen';
@@ -127,6 +127,8 @@ export function buildUrl(c, { locationId = null, modelKeys = [], keyword = '', p
   if (gear) tail += `+autos.shift_s:${gear}`;
   const body = pick(c.karosserie || [], KAROSSERIEN);
   if (body) tail += `+autos.typ_s:${body}`;
+  const bools = [...new Set((c.ausstattung || []).map((k) => AUSSTATTUNG.find((a) => a.key === k)?.ka).filter(Boolean))];
+  for (const b of bools) tail += `+autos.${b}:true`;
   parts.push(tail);
   return `${BASE}/${parts.join('/')}`;
 }
@@ -190,6 +192,7 @@ export function mapAd(a, c = {}, now = new Date()) {
 
 export function parse(html, c, now = new Date()) {
   const ads = adsFrom(html);
+  if (!ads && /Es wurden leider keine Ergebnisse/.test(html)) return { listings: [], total: 0 };
   if (!ads) throw new Error('Kleinanzeigen: Trefferliste nicht gefunden (Seite geändert?)');
   // "1 - 25 von 8.217 VW Golf Gebrauchtwagen in Deutschland"
   const summary = html.match(/srp-breadcrumb-summary[^>]*>[^<]*?von\s+([\d.]+)/);
@@ -217,7 +220,9 @@ export async function search(c, geo, { fetch = globalThis.fetch, signal } = {}) 
     if (c.marke) modelKeys = resolveModel(c.modell, await models(c.marke, { fetch, signal }).catch(() => []));
     if (!modelKeys.length) keyword = c.modell;
   }
-  const opts = { locationId, modelKeys, keyword };
+  // Ausstattung ohne eigenen Filter: als weiteres Suchwort (Kleinanzeigen verlangt dann alle Wörter)
+  const words = (c.ausstattung || []).map((k) => AUSSTATTUNG.find((a) => a.key === k)).filter((a) => a && !a.ka && a.kw).map((a) => a.kw);
+  const opts = { locationId, modelKeys, keyword: [keyword, ...words].filter(Boolean).join(' ') };
   const all = [];
   const seen = new Set();
   let total = 0;

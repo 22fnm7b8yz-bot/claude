@@ -2,7 +2,7 @@
 // Auswahl mit Excel-Export.
 import {
   applyFilters, sortListings, shareText, fmtMonth, fuelLabel, gearLabel, kmPerYear,
-  compareRows, compareEquipment, compareText, MARKEN, KRAFTSTOFFE, GETRIEBE, KAROSSERIEN, PREIS_BEWERTUNG, markeName,
+  compareRows, compareEquipment, compareText, MARKEN, KRAFTSTOFFE, GETRIEBE, KAROSSERIEN, AUSSTATTUNG, PREIS_BEWERTUNG, markeName,
   parseFahrzeuge, formatFahrzeuge, fahrzeugKey, fahrzeugLabel, MAX_FAHRZEUGE,
 } from './lib/common.js';
 import { bewerte, erklaerung, BEREICHE } from './lib/bewertung.js';
@@ -51,18 +51,26 @@ let user = { saved: [], seen: {} };      // gespeicherte Suchen – pro Home-Ass
 // ---------- Formular ----------
 const form = $('#form');
 const FIELDS = ['ort', 'radius', 'preisMin', 'preisMax', 'ezMin', 'ezMax', 'kmMax', 'psMin', 'psMax', 'stichwort', 'ohne', 'nurPrivat', 'seiten'];
-const CHIPS = { kraftstoff: KRAFTSTOFFE, getriebe: GETRIEBE, karosserie: KAROSSERIEN };
+const CHIPS = { kraftstoff: KRAFTSTOFFE, getriebe: GETRIEBE, karosserie: KAROSSERIEN, ausstattung: AUSSTATTUNG };
 
 const markenOptions = MARKEN.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
 $('#marke').insertAdjacentHTML('beforeend', markenOptions);
 $('#ex-marke').insertAdjacentHTML('beforeend', markenOptions);
-const chipLabels = { kraftstoff: 'Kraftstoff', getriebe: 'Getriebe', karosserie: 'Karosserie' };
+const chipLabels = { kraftstoff: 'Kraftstoff', getriebe: 'Getriebe', karosserie: 'Karosserie', ausstattung: 'Muss haben' };
 for (const [name, list] of Object.entries(CHIPS)) {
   $('#' + name).innerHTML = `<span class="lbl">${chipLabels[name]}</span><div class="chips">${list
     .map((x) => `<label class="chip"><input type="checkbox" name="${name}" value="${x.key}"><span>${esc(x.label)}</span></label>`).join('')}</div>`;
 }
 $('#quellen').innerHTML = Object.entries(SOURCE_NAMES)
   .map(([id, n]) => `<label class="cell"><span><i class="dot src-${id}"></i>${n}</span><input type="checkbox" name="quelle" value="${id}" checked></label>`).join('');
+
+// Anzahl gewählter Ausstattungs-Merkmale neben „Ausstattung“
+function updAusCount() {
+  const n = form.querySelectorAll('input[name=ausstattung]:checked').length;
+  $('#aus-count').textContent = n ? String(n) : '';
+  return n;
+}
+$('#ausstattung').addEventListener('change', updAusCount);
 
 // ---------- Mehrere Fahrzeuge und Ausschlüsse ----------
 let fahrzeuge = [];  // per "＋ Weiteres" oder Modell-Chip gewählte Fahrzeuge [{ marke, modell }]
@@ -241,6 +249,7 @@ function fillForm(q) {
   form.elements.marke.value = list.length > 1 ? list[list.length - 1].marke : list[0]?.marke || '';
   form.elements.modell.value = list.length > 1 ? '' : list[0]?.modell || '';
   ausschluss = parseFahrzeuge(q.get('ohneFz'), 30);
+  if (updAusCount()) $('#aus-box').open = true;
   showAllModels = false;
   loadModels();
   renderFz();
@@ -262,7 +271,7 @@ function describeQuery(q) {
       yearRange(q.get('ezMin'), q.get('ezMax')),
       q.get('kmMax') ? `bis ${de(+q.get('kmMax'))} km` : '',
       range(q.get('psMin'), q.get('psMax'), ' PS'),
-      ...labels('kraftstoff', KRAFTSTOFFE), ...labels('getriebe', GETRIEBE), ...labels('karosserie', KAROSSERIEN),
+      ...labels('kraftstoff', KRAFTSTOFFE), ...labels('getriebe', GETRIEBE), ...labels('karosserie', KAROSSERIEN), ...labels('ausstattung', AUSSTATTUNG),
       q.get('nurPrivat') ? 'nur privat' : '',
       what && q.get('stichwort') ? `mit „${q.get('stichwort')}“` : '',
       q.get('ohne') ? `ohne „${q.get('ohne')}“` : '',

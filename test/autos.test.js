@@ -9,7 +9,7 @@ import * as kleinanzeigen from '../autos/lib/kleinanzeigen.js';
 import * as mobile from '../autos/lib/mobile.js';
 import { bewerte, kurve, marktModell, marktpreise, erklaerung, BEREICHE, KURVEN } from '../autos/lib/bewertung.js';
 import { cleanListing, createMerkliste } from '../autos/lib/merkliste.js';
-import { parseFahrzeuge, isExcluded, matchesMake, containsModel as cm } from '../autos/lib/common.js';
+import { parseFahrzeuge, isExcluded, matchesMake, containsModel as cm, hatAusstattung, applyFilters as af } from '../autos/lib/common.js';
 import { cleanUserData, createBenutzerDaten } from '../autos/lib/benutzer.js';
 import { exportXlsx } from '../autos/lib/export.js';
 import { runSearch, createServer } from '../autos/server.js';
@@ -714,4 +714,38 @@ test('AutoScout24: Modellpfad-Alternativen für Baureihen', () => {
   assert.deepEqual(autoscout.modelSlugs('GLC-Klasse'), ['glc-klasse', 'glc', 'glc-class']);
   assert.deepEqual(autoscout.modelSlugs('ML-Klasse'), ['ml-klasse', 'ml', 'm-klasse']);
   assert.deepEqual(autoscout.modelSlugs('Golf'), ['golf']);
+});
+
+test('Ausstattung: Portal-Filter in den Adressen', () => {
+  const c = crit({ marke: 'volkswagen', ausstattung: 'panorama,sitzheizung,schiebedach,scheckheft,quatsch' });
+  assert.deepEqual(c.ausstattung, ['panorama', 'sitzheizung', 'schiebedach', 'scheckheft']);
+  assert.equal(new URL(autoscout.buildUrl(c)).searchParams.get('eq'), '50,34,4');
+  const ka = kleinanzeigen.buildUrl(c);
+  assert.ok(ka.endsWith('+autos.sunroof_b:true+autos.seat_heating_b:true+autos.full_service_history_b:true'), ka);
+  assert.equal(ka.match(/sunroof_b/g).length, 1);
+});
+
+test('Ausstattung: Textprüfung, wo das Portal nicht filtert', () => {
+  const as = { source: 'autoscout', title: 'VW Golf', description: '' };
+  const ka = { source: 'kleinanzeigen', title: 'VW Golf 7', description: 'Navi, Sitzheizung' };
+  const mo = { source: 'mobile', title: 'VW Golf Panoramadach', description: '' };
+  assert.ok(hatAusstattung(as, ['standheizung', 'panorama']));      // AutoScout filtert beides selbst
+  assert.ok(hatAusstattung(ka, ['sitzheizung']));
+  assert.ok(hatAusstattung(ka, ['standheizung']));                  // per Suchwort bei Kleinanzeigen gesucht
+  assert.ok(!hatAusstattung(ka, ['acc']));                          // dafür gibt es weder Filter noch Suchwort
+  assert.ok(hatAusstattung({ ...ka, description: 'ACC, Navi' }, ['acc']));
+  assert.ok(hatAusstattung(mo, ['panorama']));
+  assert.ok(!hatAusstattung(mo, ['ahk']));
+  assert.ok(hatAusstattung({ ...mo, equipment: ['Anhängerkupplung'] }, ['ahk']));
+  assert.ok(!hatAusstattung({ source: 'autoscout' }, ['scheckheft']));
+  assert.equal(af([as, ka, mo], { ausstattung: ['standheizung'] }).length, 2);
+});
+
+test('Kleinanzeigen: Ausstattung als Suchwort, keine Treffer sind kein Fehler', async () => {
+  const urls = [];
+  const fetch = async (u) => { urls.push(String(u)); return new Response('<html>Es wurden leider keine Ergebnisse für „x“ gefunden.</html>'); };
+  const r = await kleinanzeigen.search(crit({ ausstattung: 'standheizung,leder,navi' }), null, { fetch });
+  assert.deepEqual(r.listings, []);
+  assert.equal(r.total, 0);
+  assert.match(urls[0], /\/standheizung-leder\/k0c216\+autos\.navi_b:true/);
 });
