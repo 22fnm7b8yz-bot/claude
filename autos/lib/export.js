@@ -2,6 +2,7 @@
 // und – ab zwei Autos – Blatt "Vergleich" (Autos nebeneinander, beste Werte grün, schlechteste rot).
 import { randomUUID } from 'node:crypto';
 import { buildWorkbook } from './xlsx.js';
+import { bewerte } from './bewertung.js';
 import { cleanListing } from './merkliste.js';
 import { fmtMonth, ageYears, kmPerYear, fuelLabel, gearLabel, compareRows, compareEquipment, compareText, PREIS_BEWERTUNG } from './common.js';
 
@@ -17,6 +18,9 @@ export const COLUMNS = [
   { header: 'Preis', width: 12, type: 'eur' },
   { header: 'Preisangabe', width: 14 },
   { header: 'Preisbewertung', width: 15 },
+  { header: 'Bewertung (0–100)', width: 12, type: 'num' },
+  { header: 'Note', width: 10 },
+  { header: 'Marktpreis (Schätzung)', width: 14, type: 'eur' },
   { header: 'Erstzulassung', width: 13 },
   { header: 'Alter (Jahre)', width: 11, type: 'num' },
   { header: 'Kilometer', width: 11, type: 'num' },
@@ -87,7 +91,9 @@ export function readItems(items = []) {
 }
 
 export function listingsToRows(items, now = new Date()) {
-  return items.map(({ l, fav, also }, i) => [
+  return items.map(({ l, fav, also }, i) => {
+    const b = bewerte(l, now);
+    return [
     i + 1,
     SOURCE_NAMES[l.source] || l.source,
     l.title,
@@ -95,6 +101,9 @@ export function listingsToRows(items, now = new Date()) {
     l.price,
     l.priceText,
     PREIS_BEWERTUNG[l.priceRating]?.label || '',
+    b.total,
+    b.stufe?.label || '',
+    l.marketPrice,
     fmtMonth(l.firstReg),
     ageYears(l.firstReg, now),
     l.mileage,
@@ -135,19 +144,33 @@ export function listingsToRows(items, now = new Date()) {
     str(fav.note, 1000),
     l.url,
     l.image,
-  ]);
+  ];
+  });
 }
 
 /** Vergleichsblatt: eine Zeile pro Eigenschaft, eine Spalte pro Auto */
 export function compareSheet(items, now = new Date()) {
   const list = items.slice(0, 30).map((x) => x.l);
   const columns = [{ header: '', width: 22, type: 'bold' }, ...list.map((l, i) => ({ header: `${i + 1}. ${l.title}`.slice(0, 80), width: 28, type: 'wrap' }))];
-  const rows = compareRows(list, now)
+  // Gesamtbewertung ganz oben, danach die Teilbereiche
+  const scores = list.map((l) => bewerte(l, now));
+  const mark = (vals) => {
+    const nums = vals.filter((v) => v != null);
+    const hi = Math.max(...nums);
+    const lo = Math.min(...nums);
+    return vals.map((v) => (v == null ? '' : nums.length >= 2 && hi !== lo && v === hi ? { v, style: 'best' } : nums.length >= 2 && hi !== lo && v === lo ? { v, style: 'worst' } : v));
+  };
+  const scoreRows = [
+    ['Bewertung (0–100)', ...mark(scores.map((b) => b.total))],
+    ['Note', ...scores.map((b) => b.stufe?.label || '')],
+    ...scores[0].parts.map((p, k) => [`  ${p.label} (${p.weight} %)`, ...mark(scores.map((b) => b.parts[k].score))]),
+  ];
+  const rows = [...scoreRows, ...compareRows(list, now)
     .filter((r) => r.hasData)
     .map((r) => [r.label, ...list.map((l, i) => {
       const v = compareText(r, l, r.values[i], SOURCE_NAMES);
       return r.best.includes(i) ? { v, style: 'best' } : r.worst.includes(i) ? { v, style: 'worst' } : v;
-    })]);
+    })])];
   const eq = compareEquipment(list);
   if (eq.differing.length) rows.push(['Ausstattung (hat zusätzlich)', ...list.map((_, i) => eq.differing.filter((e) => eq.sets[i].has(e)).join(', '))]);
   if (eq.common.length) rows.push(['Ausstattung (bei allen)', eq.common.join(', ')]);

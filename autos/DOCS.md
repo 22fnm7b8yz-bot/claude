@@ -28,6 +28,14 @@ Nach dem Start erscheint **Autosuche** in der Seitenleiste von Home Assistant (f
    Angebote prüfen** fragt sie nacheinander ab und zählt, was seit dem letzten Anzeigen dazugekommen ist;
    beim Öffnen sind diese Autos mit **NEU** markiert („nur neue zeigen“ blendet den Rest aus).
 
+7. **Bewertung**: Jedes Auto bekommt **0–100 Punkte** (Sehr gut ab 80, Gut ab 65, Okay ab 50, Mäßig ab 35).
+   Bewertet werden *Preis im Marktvergleich* (35 %), *Laufleistung* (20 %), *Alter* (15 %),
+   *Zustand & Historie* (15 %: unfallfrei, Scheckheft, Vorbesitzer, HU, Hinweise auf Schäden),
+   *Inserat & Anbieter* (10 %: Bilder, Händler/privat, Angaben) und *Entfernung* (5 %). Den Marktpreis schätzt
+   die App aus allen Treffern der Suche (Alter, km, PS). Sortieren: „Beste Bewertung (Punkte)“. Auf die
+   Punkte tippen zeigt die Rechnung für dieses Auto, **ⓘ Bewertung** erklärt das ganze System. Im Vergleich
+   und in Excel stehen Gesamt- und Teilpunkte. Nach dem Laden der Details (Vergleich) wird die Bewertung genauer.
+
 **mobile.de** schützt sich stark gegen automatische Abfragen. Die App versucht es bei jeder Suche (Marke nötig);
 wird sie abgewiesen, steht in der Zusammenfassung „lässt keine automatische Abfrage zu“ mit einem Link, der
 mobile.de mit Marke, Preis, Erstzulassung, Kilometer, PS, Kraftstoff, Getriebe und Ort öffnet (das Modell

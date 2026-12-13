@@ -14,6 +14,7 @@ import { geocode } from './lib/geo.js';
 import * as autoscout from './lib/autoscout.js';
 import * as kleinanzeigen from './lib/kleinanzeigen.js';
 import * as mobile from './lib/mobile.js';
+import { marktpreise } from './lib/bewertung.js';
 import { createBenutzerDaten, userIdFrom } from './lib/benutzer.js';
 import { createMerkliste, userFrom } from './lib/merkliste.js';
 import { exportXlsx, createExportStore } from './lib/export.js';
@@ -30,6 +31,7 @@ const STATIC = {
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
   '/lib/common.js': ['lib/common.js', JS],
+  '/lib/bewertung.js': ['lib/bewertung.js', JS],
 };
 
 // Gemeinsame Merkliste: im Home-Assistant-Add-on unter /data (bleibt bei Updates erhalten)
@@ -75,7 +77,8 @@ export async function runSearch(c, sourceIds, { fetch = globalThis.fetch, geocod
   const ids = new Set();
   const mixed = interleave(results.map((r) => r.listings)).filter((l) => !ids.has(l.id) && ids.add(l.id));
   mixed.forEach((l, i) => { l.rank = i; });
-  const listings = applyFilters(mergeDuplicates(mixed), c);
+  // Marktpreis-Schätzung aus allen passenden Treffern (für die Bewertung)
+  const listings = marktpreise(applyFilters(mergeDuplicates(mixed), c));
   return {
     criteria: c,
     location: geo ? { label: geo.label, lat: geo.lat, lon: geo.lon, city: geo.city } : null,

@@ -7,6 +7,7 @@ import {
 import * as autoscout from '../autos/lib/autoscout.js';
 import * as kleinanzeigen from '../autos/lib/kleinanzeigen.js';
 import * as mobile from '../autos/lib/mobile.js';
+import { bewerte, kurve, marktModell, marktpreise, erklaerung, BEREICHE, KURVEN } from '../autos/lib/bewertung.js';
 import { cleanListing, createMerkliste } from '../autos/lib/merkliste.js';
 import { cleanUserData, createBenutzerDaten } from '../autos/lib/benutzer.js';
 import { exportXlsx } from '../autos/lib/export.js';
@@ -557,4 +558,88 @@ test('Benutzerdaten: nur erlaubte Werte, Grenzen', () => {
   assert.equal(d.saved[0].evil, undefined);
   assert.deepEqual(d.seen.k, ['autoscout:abc']);
   assert.equal(d.hidden, undefined);
+});
+
+// ---------- Bewertung ----------
+const BNOW = new Date('2026-06-15T12:00:00Z');
+const car = (o = {}) => ({
+  id: 'x:1', title: 'VW Golf', price: 15000, marketPrice: 15000, marketN: 40, firstReg: '2020-06', mileage: 75000,
+  ps: 116, imageCount: 12, private: false, version: '1.5 TSI', distance: 30, ...o,
+});
+
+test('Bewertung: Punkte-Kurven werden zwischen Stützpunkten verteilt', () => {
+  assert.equal(kurve(125000, KURVEN.km), 62.5);
+  assert.equal(kurve(-1, KURVEN.preis), 100);
+  assert.equal(kurve(999, KURVEN.alter), 5);
+  assert.equal(BEREICHE.reduce((a, b) => a + b.weight, 0), 100);
+});
+
+test('Bewertung: günstiges, junges Auto schlägt teures, altes', () => {
+  const gut = bewerte(car({ price: 12500, firstReg: '2023-06', mileage: 30000, subtitle: 'Scheckheft, unfallfrei' }), BNOW);
+  const schlecht = bewerte(car({ price: 19000, firstReg: '2012-06', mileage: 230000 }), BNOW);
+  assert.ok(gut.total >= 80, `gut: ${gut.total}`);
+  assert.equal(gut.stufe.label, 'Sehr gut');
+  assert.ok(schlecht.total < 50, `schlecht: ${schlecht.total}`);
+  const z = gut.parts.find((p) => p.key === 'zustand');
+  assert.equal(z.score, 80);
+  assert.match(z.detail, /\+15 unfallfrei/);
+});
+
+test('Bewertung: Unfall, Defekt, Datenlücken, verdächtig billig', () => {
+  const unfall = bewerte(car({ title: 'Golf mit Unfallschaden', subtitle: 'Motorschaden' }), BNOW).parts.find((p) => p.key === 'zustand');
+  assert.equal(unfall.score, 0);
+  const frei = bewerte(car({ title: 'Golf, kein Unfall, keine Mängel' }), BNOW).parts.find((p) => p.key === 'zustand');
+  assert.equal(frei.score, 65, 'kein Unfall zählt positiv, keine Mängel nicht negativ');
+  const luecke = bewerte(car({ mileage: null, firstReg: null }), BNOW);
+  assert.equal(luecke.parts.find((p) => p.key === 'laufleistung').score, 25);
+  assert.equal(luecke.parts.find((p) => p.key === 'alter').score, 25);
+  const billig = bewerte(car({ price: 8000 }), BNOW).parts.find((p) => p.key === 'preis');
+  assert.equal(billig.score, 60);
+  assert.match(billig.detail, /auffällig günstig/);
+  const portal = bewerte(car({ priceRating: 'high-price' }), BNOW).parts.find((p) => p.key === 'preis');
+  assert.equal(portal.score, Math.round((65 + 10) / 2));
+});
+
+test('Bewertung: fehlende Bereiche fallen heraus, Gewichte werden neu verteilt', () => {
+  const b = bewerte(car({ distance: null, marketPrice: null }), BNOW);
+  assert.equal(b.parts.find((p) => p.key === 'entfernung').score, null);
+  assert.equal(b.parts.find((p) => p.key === 'preis').score, null);
+  assert.equal(b.parts.find((p) => p.key === 'laufleistung').effWeight, 33.3);
+});
+
+test('Marktpreis-Schätzung aus den Treffern', () => {
+  const list = [];
+  for (let i = 0; i < 40; i++) {
+    const age = 1 + (i % 10);
+    const km = 15000 * age + (i % 3) * 10000;
+    const ps = [90, 116, 150][i % 3];
+    list.push({ id: `t:${i}`, price: Math.round(40000 * Math.exp(-0.11 * age - 0.15 * km / 100000) * (ps / 116) ** 0.6), firstReg: `${2026 - age}-06`, mileage: km, ps });
+  }
+  list.push({ id: 't:x', price: 999999, firstReg: '2020-06', mileage: 90000, ps: 116 }); // Ausreißer
+  const m = marktModell(list, BNOW);
+  const probe = { firstReg: '2021-06', mileage: 80000, ps: 116 };
+  const soll = 40000 * Math.exp(-0.11 * 5 - 0.15 * 0.8);
+  assert.ok(Math.abs(m.predict(probe).price / soll - 1) < 0.05, `${m.predict(probe).price} vs ${soll}`);
+  assert.ok(m.predict({ firstReg: '2021-06', mileage: 80000 }).price > 0, 'auch ohne PS');
+  marktpreise(list, BNOW);
+  assert.ok(list[0].marketPrice > 0 && list[0].marketN >= 10);
+  assert.equal(marktModell(list.slice(0, 5), BNOW), null, 'zu wenige Treffer');
+});
+
+test('Bewertung: Erklärtext nennt alle Bereiche mit Gewicht', () => {
+  const text = JSON.stringify(erklaerung());
+  for (const b of BEREICHE) assert.ok(text.includes(`${b.label} – ${b.weight} %`), b.label);
+  assert.match(text, /50\.000 km → 95/);
+});
+
+test('Excel: Bewertung als Spalte und im Vergleich', () => {
+  const a = { ...car(), url: 'https://www.autoscout24.de/angebote/a', source: 'autoscout' };
+  const b = { ...car({ id: 'x:2', price: 18000 }), url: 'https://www.autoscout24.de/angebote/b', source: 'autoscout' };
+  const buf = exportXlsx([{ listing: a }, { listing: b }], { now: BNOW });
+  const s1 = unzipEntry(buf, 'xl/worksheets/sheet1.xml');
+  assert.match(s1, /Bewertung \(0–100\)/);
+  assert.match(s1, /Marktpreis \(Schätzung\)/);
+  const s2 = unzipEntry(buf, 'xl/worksheets/sheet2.xml');
+  assert.match(s2, /Preis im Marktvergleich \(35 %\)/);
+  assert.match(s2, /s="9"><v>\d+<\/v>/, 'beste Punktzahl grün und als Zahl');
 });

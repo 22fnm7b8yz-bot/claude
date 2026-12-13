@@ -378,9 +378,9 @@ table.cmp tr.group td { background: var(--fill); }
   .thumb { grid-row: auto; min-height: 0; aspect-ratio: 16 / 10; }
   /* Reihenfolge: Bild, Preis, Daten, Knöpfe */
   .side { display: contents; }
-  .side .price { grid-row: 2; padding: 12px 14px 0; }
-  .body { grid-row: 3; padding: 4px 14px 12px; }
-  .side .btns { grid-row: 4; flex-direction: row; width: auto; padding: 0 14px 14px; }
+  .side .price { grid-row: 2; grid-column: 1; padding: 12px 14px 0; }
+  .body { grid-row: 3; grid-column: 1; padding: 4px 14px 12px; }
+  .side .btns { grid-row: 4; grid-column: 1; flex-direction: row; width: auto; padding: 0 14px 14px; }
   .side .btns button { flex: 1 1 0; }
   .meta { margin-top: 0; }
   .toolbar select { flex: 1 1 0; }
@@ -396,4 +396,45 @@ table.cmp tr.group td { background: var(--fill); }
   .saved-side button.primary { flex: 1 1 auto; }
   table.cmp th[scope=row] { width: 96px; min-width: 96px; font-size: 12px; padding: 8px; }
   table.cmp td { min-width: 160px; padding: 8px; }
+}
+
+/* ---------- Bewertung (Punkte) ---------- */
+.score { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 3px; border-radius: 999px; border: 0;
+  background: var(--fill); color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer; line-height: 1; }
+.score b { display: grid; place-items: center; min-width: 30px; height: 26px; padding: 0 4px; border-radius: 999px; color: #fff;
+  font-size: 14px; font-weight: 800; background: var(--muted); }
+.score.s-top b { background: #12855a; } .score.s-top { background: color-mix(in srgb, #12855a 14%, transparent); }
+.score.s-good b { background: #3d9a3a; } .score.s-good { background: color-mix(in srgb, #3d9a3a 14%, transparent); }
+.score.s-mid b { background: #b98a00; } .score.s-mid { background: color-mix(in srgb, #b98a00 15%, transparent); }
+.score.s-low b { background: #d0701a; } .score.s-low { background: color-mix(in srgb, #d0701a 15%, transparent); }
+.score.s-bad b { background: var(--red); } .score.s-bad { background: color-mix(in srgb, var(--red) 13%, transparent); }
+.score:hover { filter: brightness(0.96); }
+.score.big { cursor: default; font-size: 14px; padding-right: 12px; }
+.score.big b { min-width: 44px; height: 40px; font-size: 20px; }
+.side .score { margin-bottom: 2px; }
+.bar { display: inline-block; width: 54px; height: 6px; border-radius: 3px; background: var(--fill-strong); margin-right: 7px; vertical-align: 1px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.info-btn { height: 40px; padding: 0 12px; font-size: 14px; font-weight: 600; color: var(--accent); background: var(--card); border: 1px solid var(--line); }
+.info-btn:hover { background: var(--accent-soft); }
+button.info { padding: 0 4px; background: none; color: var(--accent); font-size: 15px; vertical-align: -1px; }
+table.cmp th .sub { font-weight: 500; font-size: 12px; padding-left: 8px; display: block; }
+
+dialog:has(form.wide) { width: min(640px, 94vw); }
+dialog form.wide { display: flex; flex-direction: column; max-height: min(86vh, 900px); }
+.dlg-head { display: flex; align-items: center; gap: 14px; padding: 18px 18px 12px; border-bottom: 1px solid var(--line); }
+.dlg-head b { font-size: 16px; }
+.dlg-body { overflow-y: auto; padding: 6px 18px 10px; font-size: 14px; }
+.dlg-body.help h4 { margin: 16px 0 4px; font-size: 15px; color: var(--accent); }
+.dlg-body.help p { margin: 0 0 8px; line-height: 1.5; }
+.score-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.score-table th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.score-table td { padding: 9px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.score-table td.num { white-space: nowrap; text-align: right; font-weight: 700; padding-left: 10px; }
+.score-table th:not(:first-child) { text-align: right; }
+.score-table tr.off { opacity: 0.55; }
+dialog form.wide .btns { border-top: 1px solid var(--line); }
+@media (max-width: 600px) {
+  .side .score { grid-row: 2; grid-column: 1; justify-self: end; align-self: start; margin: 12px 14px 0 0; position: relative; z-index: 1; }
+  .bar { width: 36px; }
+  .info-btn { flex: 0 0 auto; }
 }
