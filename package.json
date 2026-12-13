@@ -8,6 +8,7 @@
     "start": "python3 -m http.server 8080",
     "test": "node --test test/*.test.js",
     "wohnungen": "node wohnungen/server.js",
-    "zaehler": "node zaehler/server.js"
+    "zaehler": "node zaehler/server.js",
+    "autos": "node autos/server.js"
   }
 }

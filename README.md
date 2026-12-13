@@ -311,3 +311,54 @@ hinzufügen (falls schon für die anderen Add-ons eingetragen, nur „Nach Updat
 | `griffbild/app/app.js` | Oberfläche, Griffbilder, Ton, Metronom, PDF, Liederspeicher |
 
 Lokal ausprobieren: `GRIFFBILD_DATA=/tmp/griffbild GRIFFBILD_PORT=8099 python3 griffbild/server.py`, dann http://localhost:8099/
+
+---
+
+# Autosuche 🚗
+
+Home-Assistant-Add-on im Ordner `autos/`: **Gebrauchtwagen auf mehreren Portalen gleichzeitig suchen**, ausgewählte
+Anzeigen **nebeneinander vergleichen** und als **Excel-Liste** herunterladen.
+
+| Portal | Wie |
+| --- | --- |
+| **AutoScout24** | Trefferseiten der Webseite (eingebettete Next.js-Daten, 20 Autos pro Seite, mit Preisbewertung) |
+| **Kleinanzeigen** | Trefferseiten der Kategorie Autos (eingebettete Anzeigendaten, 25 pro Seite) |
+| mobile.de, Autohero, pkw.de | nur als Link – mobile.de blockt automatische Abfragen |
+
+**Funktionen**
+- Marke (Liste) und Modell (Freitext mit Vorschlägen); „Golf“ findet auch Golf Plus/Sportsvan, „3er“ alle 3xx-Modelle,
+  „C-Klasse“ alle C 180, C 200 …; Ort/PLZ mit Umkreis oder ganz Deutschland
+- Filter: Preis, Erstzulassung, km, PS, Kraftstoff, Getriebe, Karosserie, nur privat, Wörter mit/ohne – werden an die
+  Portale weitergegeben und in der App noch einmal einheitlich angewendet
+- Sortieren nach neuesten Inseraten, Preis, km, Erstzulassung, PS, Entfernung, Preisbewertung
+- **Dubletten** (gleicher Preis, km und Erstzulassung auf beiden Portalen) werden zusammengefasst
+- **Vergleich** bis 8 Autos: Details werden aus den Anzeigen nachgeladen (Vorbesitzer, HU, Scheckheft, Unfallfreiheit,
+  Farbe, Ausstattung, Beschreibung), beste Werte grün, schlechteste rot, „nur Unterschiede“, Ausstattung „hat zusätzlich“,
+  berechnet: Alter, km pro Jahr, Preis pro PS
+- **Auswählen** (wie in der iPhone-Fotos-App): Autos antippen → **Excel**, **Vergleichen**, **Teilen**, **Merken**
+- **Excel**: Blatt *Autos* (47 Spalten, Links klickbar, Filter) und ab zwei Autos Blatt *Vergleich* (nebeneinander, farbig)
+- **Gemeinsame Merkliste** mit Notizen auf dem Server; Suche steckt in der Adresszeile (Lesezeichen/teilen)
+
+## Starten
+
+```bash
+npm run autos        # startet http://localhost:8092 (Node.js 18+, keine Abhängigkeiten)
+```
+
+Als Add-on: *Einstellungen → Add-ons → Add-on-Store → ⋮ → Repositories*, `https://github.com/22fnm7b8yz-bot/claude`
+(falls schon eingetragen: „Nach Updates suchen“), dann **Autosuche** installieren, starten, „In Seitenleiste anzeigen“.
+Updates: `version` in `autos/config.yaml` erhöhen. Ohne Home Assistant: `docker build -t autosuche autos/`,
+`docker run -p 8092:8092 autosuche`.
+
+| Datei | Inhalt |
+| --- | --- |
+| `autos/server.js` | Server: Portale parallel abfragen, mischen, Dubletten, Details, Export, Merkliste, Oberfläche |
+| `autos/lib/autoscout.js` | AutoScout24: Such-URL, Trefferliste, Detailseite |
+| `autos/lib/kleinanzeigen.js` | Kleinanzeigen: Ort-ID, Modelle, Such-URL, Trefferliste, Detailseite |
+| `autos/lib/common.js` | Zahlen/Daten lesen, Filter, Sortierung, Dubletten, Vergleich, Text zum Teilen (Server und Browser) |
+| `autos/lib/export.js`, `xlsx.js` | Excel mit Blatt „Autos“ und „Vergleich“ (eigener .xlsx-Schreiber, mehrere Blätter, Farben) |
+| `autos/lib/merkliste.js`, `geo.js` | Gemeinsame Merkliste; Ort → Koordinaten (OpenStreetMap) |
+| `autos/app.js`, `index.html`, `style.css` | Oberfläche |
+| `autos/config.yaml`, `Dockerfile`, `DOCS.md` | Home-Assistant-Add-on (Ingress, Seitenleiste) |
+| `test/autos.test.js` | Tests (mit nachgebauten Portal-Antworten) |
+
