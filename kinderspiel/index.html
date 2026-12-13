@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Spielzeit</title>
-<meta name="claude:search" content="Ein kleines Spielset für Kleinkinder ab etwa vier Jahren, gedacht für Wartezeiten unterwegs. Vier Spiele ohne Lesen: Ballons platzen lassen, Tier-Memory, Schattenraten mit gesprochenen Tiernamen und Malen mit dem Finger. Bunte Himmel-Optik mit großen Knöpfen, Tönen, Konfetti und gesammelten Sternen, ohne Verlieren.">
+<meta name="claude:search" content="Ein kleines Spielset für Kleinkinder ab etwa vier Jahren, gedacht für Wartezeiten unterwegs. Fünf Spiele ohne Lesen: Ballons platzen lassen, Tier-Memory, Schattenraten mit gesprochenen Tiernamen, Malen mit dem Finger und ein sanfter Weltraum-Shooter mit einer Rakete, die bunte Planeten in Sterne verwandelt. Bunte Himmel-Optik mit großen Knöpfen, Tönen, Konfetti und gesammelten Sternen, ohne Verlieren.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -29,7 +29,10 @@ section{flex:1;display:flex;flex-direction:column;position:relative}
 #menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:8px 16px 20px;align-content:center;max-width:720px;width:100%;margin:0 auto}
 .tile{background:var(--tile);border-radius:28px;padding:14px 10px 12px;display:flex;flex-direction:column;align-items:center;gap:6px;box-shadow:0 6px 0 #0002;font-size:20px;font-weight:700;transition:transform .1s}
 .tile:active{transform:translateY(4px);box-shadow:0 2px 0 #0002}
-.tile svg{width:100%;max-width:150px;aspect-ratio:1;height:auto}
+.tile svg{width:100%;max-width:150px;max-height:min(150px,15dvh);aspect-ratio:1;height:auto}
+.tile.wide{grid-column:span 2;flex-direction:row;justify-content:center;gap:18px;font-size:24px}
+.tile.wide svg{width:auto;height:min(110px,13dvh)}
+#rkcv{flex:1;width:calc(100% - 24px);margin:0 12px 12px;border-radius:22px;touch-action:none;box-shadow:0 5px 0 #0002;background:#12163a}
 .hill{position:absolute;left:-10%;right:-10%;bottom:-60px;height:120px;background:var(--grass);border-radius:50%;z-index:-1}
 #ballons{overflow:hidden;touch-action:none}
 .bal{position:absolute;bottom:0;width:90px;will-change:transform}
@@ -76,6 +79,7 @@ section{flex:1;display:flex;flex-direction:column;position:relative}
     <button class="tile" data-go="memory"><svg viewBox="0 0 120 120"><rect x="14" y="24" width="48" height="66" rx="10" fill="#ff5a5f" transform="rotate(-10 38 57)"/><rect x="58" y="26" width="48" height="66" rx="10" fill="#ffd23f" stroke="#1d2b53" stroke-width="3" transform="rotate(8 82 59)"/><text x="82" y="70" font-size="34" text-anchor="middle" transform="rotate(8 82 59)">🐶</text></svg>Memory</button>
     <button class="tile" data-go="schatten"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" fill="#ffd23f"/><text x="60" y="80" font-size="58" text-anchor="middle" style="filter:brightness(0)">🦊</text></svg>Schatten</button>
     <button class="tile" data-go="malen"><svg viewBox="0 0 120 120"><path d="M14 80q20-50 40-10t40-20" stroke="#ff5a5f" stroke-width="12" fill="none" stroke-linecap="round"/><path d="M18 100q30-20 50 0t36-10" stroke="#3aa0ff" stroke-width="12" fill="none" stroke-linecap="round"/><circle cx="92" cy="30" r="14" fill="#7ed957"/></svg>Malen</button>
+    <button class="tile wide" data-go="rakete"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" fill="#12163a"/><circle cx="26" cy="34" r="2" fill="#fff"/><circle cx="92" cy="80" r="2" fill="#fff"/><circle cx="88" cy="28" r="12" fill="#9b5de5"/><path d="M50 88q10 22 20 0z" fill="#ff9f1c"/><path d="M60 20q16 18 14 64H46q-2-46 14-64z" fill="#fff"/><path d="M60 20q8 9 11 20H49q3-11 11-20z" fill="#ff5a5f"/><circle cx="60" cy="56" r="7" fill="#3aa0ff"/><path d="M46 70l-12 18h13zM74 70l12 18H73z" fill="#ff5a5f"/></svg>Rakete</button>
     <div class="hill"></div>
   </section>
 
@@ -87,6 +91,8 @@ section{flex:1;display:flex;flex-direction:column;position:relative}
     <div id="shadow"><div class="target"><div class="sil" id="sil"></div><button class="say" id="ask"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="#ff5a5f"/><path d="M16 8q3 4 0 8M18.5 5.5q5 6.5 0 13" stroke="#ff5a5f" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span id="q"></span></button></div></div>
     <div id="opts"></div>
   </section>
+
+  <section id="rakete" hidden><p class="big">Zieh die Rakete hin und her!</p><canvas id="rkcv"></canvas></section>
 
   <section id="malen" hidden>
     <canvas id="cv"></canvas>
@@ -128,9 +134,9 @@ function burst(x,y,n=16){if(calm)return;for(let i=0;i<n;i++){const d=document.cr
 const center=el=>{const r=el.getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2]};
 
 /* Navigation */
-const NAMES={menu:'Spielzeit',ballons:'Ballons',memory:'Memory',schatten:'Schatten',malen:'Malen'};
+const NAMES={menu:'Spielzeit',ballons:'Ballons',memory:'Memory',schatten:'Schatten',malen:'Malen',rakete:'Rakete'};
 let cur='menu';
-function go(id){cur=id;for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!==id;$('#home').hidden=id==='menu';$('#ttl').textContent=NAMES[id];stopBalloons();if(window.speechSynthesis)speechSynthesis.cancel();({ballons:startBalloons,memory:newMemory,schatten:newRound,malen:sizeCanvas}[id]||(()=>{}))()}
+function go(id){cur=id;for(const s of document.querySelectorAll('main>section'))s.hidden=s.id!==id;$('#home').hidden=id==='menu';$('#ttl').textContent=NAMES[id];stopBalloons();stopRakete();if(window.speechSynthesis)speechSynthesis.cancel();({ballons:startBalloons,memory:newMemory,schatten:newRound,malen:sizeCanvas,rakete:startRakete}[id]||(()=>{}))()}
 for(const b of document.querySelectorAll('[data-go]'))b.onclick=()=>{audio();ding();go(b.dataset.go)};
 $('#home').onclick=()=>{ding();go('menu')};
 
@@ -166,6 +172,36 @@ function line(a,b){const d=devicePixelRatio||1;cx.strokeStyle=pen;cx.fillStyle=p
 cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);last=pt(e);line(last,last)};
 cv.onpointermove=e=>{if(!last)return;const p=pt(e);line(last,p);last=p};
 cv.onpointerup=cv.onpointercancel=()=>{last=null};
+/* Rakete */
+const rk=$('#rkcv'),rc=rk.getContext('2d');let rkOn=false,rkRaf,W=0,H=0,ship,shots=[],rocks=[],sky=[],lastT=0,lastShot=0,lastRock=0;
+function rkSize(){const r=rk.getBoundingClientRect(),d=devicePixelRatio||1;W=r.width;H=r.height;rk.width=Math.round(W*d);rk.height=Math.round(H*d);rc.setTransform(d,0,0,d,0,0);if(ship)ship.tx=ship.x=Math.min(Math.max(ship.x,30),W-30)}
+function startRakete(){rkSize();ship={x:W/2,tx:W/2};shots=[];rocks=[];sky=Array.from({length:70},()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.6+.4,v:15+Math.random()*40}));lastT=performance.now();lastShot=lastRock=0;rkOn=true;cancelAnimationFrame(rkRaf);rkRaf=requestAnimationFrame(rkLoop)}
+function stopRakete(){rkOn=false;cancelAnimationFrame(rkRaf)}
+const rkRo=new ResizeObserver(()=>cur==='rakete'&&rkSize());rkRo.observe(rk);
+const aim=e=>{const r=rk.getBoundingClientRect();ship.tx=Math.min(Math.max(e.clientX-r.left,30),W-30)};
+rk.onpointerdown=e=>{rk.setPointerCapture(e.pointerId);audio();aim(e)};
+rk.onpointermove=e=>{if(ship)aim(e)};
+addEventListener('keydown',e=>{if(cur!=='rakete'||!ship)return;if(e.key==='ArrowLeft')ship.tx=Math.max(30,ship.tx-50);if(e.key==='ArrowRight')ship.tx=Math.min(W-30,ship.tx+50)});
+function starPath(x,y,r,a0){rc.beginPath();for(let i=0;i<10;i++){const a=a0-Math.PI/2+i*Math.PI/5,q=i%2?r*.45:r;rc.lineTo(x+Math.cos(a)*q,y+Math.sin(a)*q)}rc.closePath()}
+function drawShip(x,y,t){rc.fillStyle=rnd(['#ff9f1c','#ffd23f']);rc.beginPath();rc.moveTo(x-10,y+22);rc.quadraticCurveTo(x,y+40+Math.sin(t/40)*6,x+10,y+22);rc.fill();
+rc.fillStyle='#ff5a5f';rc.beginPath();rc.moveTo(x-14,y+6);rc.lineTo(x-26,y+26);rc.lineTo(x-12,y+24);rc.moveTo(x+14,y+6);rc.lineTo(x+26,y+26);rc.lineTo(x+12,y+24);rc.fill();
+rc.fillStyle='#fff';rc.beginPath();rc.moveTo(x,y-36);rc.quadraticCurveTo(x+20,y-12,x+15,y+24);rc.lineTo(x-15,y+24);rc.quadraticCurveTo(x-20,y-12,x,y-36);rc.fill();
+rc.fillStyle='#ff5a5f';rc.beginPath();rc.moveTo(x,y-36);rc.quadraticCurveTo(x+11,y-26,x+14,y-18);rc.lineTo(x-14,y-18);rc.quadraticCurveTo(x-11,y-26,x,y-36);rc.fill();
+rc.fillStyle='#3aa0ff';rc.beginPath();rc.arc(x,y-2,7,0,7);rc.fill();rc.strokeStyle='#1d2b53';rc.lineWidth=2;rc.stroke()}
+function rkLoop(t){if(!rkOn)return;rkRaf=requestAnimationFrame(rkLoop);const dt=Math.min(.05,(t-lastT)/1000);lastT=t;if(!W)return;
+const sy=H-56;ship.x+=(ship.tx-ship.x)*Math.min(1,dt*10);
+if(t-lastShot>300){lastShot=t;shots.push({x:ship.x,y:sy-36});tone(1300,.05,'triangle',.025,1900)}
+if(t-lastRock>1050){lastRock=t;const g=Math.random()<.12,r=g?26:20+Math.random()*14;rocks.push({x:r+Math.random()*(W-2*r),y:-r,r,v:45+Math.random()*45,g,a:0,s:(Math.random()-.5)*2,c:rnd(COLS)})}
+for(const s of shots)s.y-=520*dt;
+for(const k of rocks){k.y+=k.v*dt;k.a+=k.s*dt;for(const s of shots){if(!s.dead&&!k.dead&&Math.hypot(s.x-k.x,s.y-k.y)<k.r+8){s.dead=k.dead=true;const r=rk.getBoundingClientRect();pop();star(k.g?3:1);if(k.g)yay();burst(r.left+k.x,r.top+k.y,k.g?30:12)}}}
+shots=shots.filter(s=>!s.dead&&s.y>-10);rocks=rocks.filter(k=>!k.dead&&k.y<H+k.r);
+rc.fillStyle='#12163a';rc.fillRect(0,0,W,H);rc.fillStyle='#fff';
+for(const p of sky){p.y+=p.v*dt;if(p.y>H){p.y=0;p.x=Math.random()*W}rc.globalAlpha=.4+p.r/3;rc.beginPath();rc.arc(p.x,p.y,p.r,0,7);rc.fill()}rc.globalAlpha=1;
+rc.fillStyle='#ffd23f';for(const s of shots){starPath(s.x,s.y,8,t/150);rc.fill()}
+for(const k of rocks){if(k.g){rc.fillStyle='#ffc400';starPath(k.x,k.y,k.r,k.a);rc.fill();rc.strokeStyle='#fff8';rc.lineWidth=3;rc.stroke();continue}
+rc.fillStyle=k.c;rc.beginPath();rc.arc(k.x,k.y,k.r,0,7);rc.fill();rc.fillStyle='#0002';for(const[dx,dy,q]of[[.35,.2,.25],[-.3,.35,.18],[.05,-.4,.15]]){rc.beginPath();rc.arc(k.x+Math.cos(k.a)*dx*k.r-Math.sin(k.a)*dy*k.r,k.y+Math.sin(k.a)*dx*k.r+Math.cos(k.a)*dy*k.r,q*k.r,0,7);rc.fill()}
+rc.fillStyle='#fff7';rc.beginPath();rc.arc(k.x-k.r*.38,k.y-k.r*.38,k.r*.22,0,7);rc.fill()}
+drawShip(ship.x,sy,t)}
 }
 </script>
 </body>
