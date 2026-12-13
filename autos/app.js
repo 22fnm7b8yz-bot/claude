@@ -3,6 +3,7 @@
 import {
   applyFilters, sortListings, shareText, fmtMonth, fuelLabel, gearLabel, kmPerYear,
   compareRows, compareEquipment, compareText, MARKEN, KRAFTSTOFFE, GETRIEBE, KAROSSERIEN, PREIS_BEWERTUNG, markeName,
+  parseFahrzeuge, formatFahrzeuge, fahrzeugKey, fahrzeugLabel, MAX_FAHRZEUGE,
 } from './lib/common.js';
 import { bewerte, erklaerung, BEREICHE } from './lib/bewertung.js';
 
@@ -49,10 +50,12 @@ let user = { saved: [], seen: {} };      // gespeicherte Suchen – pro Home-Ass
 
 // ---------- Formular ----------
 const form = $('#form');
-const FIELDS = ['marke', 'modell', 'ort', 'radius', 'preisMin', 'preisMax', 'ezMin', 'ezMax', 'kmMax', 'psMin', 'psMax', 'stichwort', 'ohne', 'nurPrivat', 'seiten'];
+const FIELDS = ['ort', 'radius', 'preisMin', 'preisMax', 'ezMin', 'ezMax', 'kmMax', 'psMin', 'psMax', 'stichwort', 'ohne', 'nurPrivat', 'seiten'];
 const CHIPS = { kraftstoff: KRAFTSTOFFE, getriebe: GETRIEBE, karosserie: KAROSSERIEN };
 
-$('#marke').insertAdjacentHTML('beforeend', MARKEN.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join(''));
+const markenOptions = MARKEN.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
+$('#marke').insertAdjacentHTML('beforeend', markenOptions);
+$('#ex-marke').insertAdjacentHTML('beforeend', markenOptions);
 const chipLabels = { kraftstoff: 'Kraftstoff', getriebe: 'Getriebe', karosserie: 'Karosserie' };
 for (const [name, list] of Object.entries(CHIPS)) {
   $('#' + name).innerHTML = `<span class="lbl">${chipLabels[name]}</span><div class="chips">${list
@@ -61,9 +64,152 @@ for (const [name, list] of Object.entries(CHIPS)) {
 $('#quellen').innerHTML = Object.entries(SOURCE_NAMES)
   .map(([id, n]) => `<label class="cell"><span><i class="dot src-${id}"></i>${n}</span><input type="checkbox" name="quelle" value="${id}" checked></label>`).join('');
 
+// ---------- Mehrere Fahrzeuge und Ausschlüsse ----------
+let fahrzeuge = [];  // per "＋ Weiteres" oder Modell-Chip gewählte Fahrzeuge [{ marke, modell }]
+let ausschluss = []; // ausgeschlossene Marken/Modelle
+
+/** Was gerade in Marke/Modell steht (noch nicht hinzugefügt). Nur Marke zählt nicht, wenn sie schon gewählt ist. */
+function pendingFahrzeuge() {
+  const marke = form.elements.marke.value;
+  const modell = form.elements.modell.value.trim();
+  if (!modell && fahrzeuge.some((e) => e.marke === marke)) return [];
+  return parseFahrzeuge(`${marke}:${modell}`);
+}
+function allFahrzeuge() {
+  const out = [...fahrzeuge];
+  for (const e of pendingFahrzeuge()) if (!out.some((x) => fahrzeugKey(x) === fahrzeugKey(e))) out.push(e);
+  return out.slice(0, MAX_FAHRZEUGE);
+}
+function addFahrzeuge(list) {
+  for (const e of list) {
+    if (fahrzeuge.some((x) => fahrzeugKey(x) === fahrzeugKey(e))) continue;
+    if (fahrzeuge.length >= MAX_FAHRZEUGE) { toast(`Höchstens ${MAX_FAHRZEUGE} Fahrzeuge auf einmal`); break; }
+    // "alle Modelle" einer Marke und einzelne Modelle derselben Marke schließen sich aus
+    if (e.modell) fahrzeuge = fahrzeuge.filter((x) => !(x.marke === e.marke && !x.modell && e.marke));
+    else fahrzeuge = fahrzeuge.filter((x) => x.marke !== e.marke);
+    fahrzeuge.push(e);
+  }
+}
+function commitPending() {
+  addFahrzeuge(pendingFahrzeuge());
+  form.elements.modell.value = '';
+}
+
+function renderFz() {
+  const chip = (e, i, kind) => `<span class="fz-chip ${kind}">${kind === 'ex' ? 'ohne ' : ''}${esc(fahrzeugLabel(e))}${!e.modell && e.marke ? ' <small>(alle)</small>' : ''}
+    <button type="button" data-rm-${kind}="${i}" aria-label="entfernen">✕</button></span>`;
+  $('#fz-list').innerHTML = fahrzeuge.map((e, i) => chip(e, i, 'fz')).join('');
+  $('#ex-list').innerHTML = ausschluss.map((e, i) => chip(e, i, 'ex')).join('');
+  $("#fz-add").textContent = fahrzeuge.length ? "＋ Dazu" : "＋ Weiteres";
+  renderModelChips();
+  updateSaveButton();
+}
+
+// Modelle zur gewählten Marke als Chips: antippen = (ab)wählen, mehrere möglich
+const modelCache = new Map();
+async function fetchModels(marke) {
+  if (!marke) return [];
+  if (!modelCache.has(marke)) {
+    modelCache.set(marke, fetch(`api/modelle?marke=${encodeURIComponent(marke)}`).then((r) => (r.ok ? r.json() : [])).catch(() => []));
+  }
+  return modelFamilies(await modelCache.get(marke), marke);
+}
+// Kleinanzeigen teilt Modelle auf ("Weitere Golf", "Golf Plus", "Golf Sportsvan") → zu Familien zusammenfassen
+// BMW 320/318 → "3er", Mercedes C 200/C 220 → "C-Klasse" (so sucht man sie meistens; die Suche versteht beides)
+const SERIEN = {
+  bmw: (n) => n.match(/^([1-8])\d\d\b/)?.[1] && `${n[0]}er`,
+  mercedes_benz: (n) => { const m = n.match(/^(A|B|C|E|S|G|CLA|CLS|CLK|GLA|GLB|GLC|GLE|GLK|GLS|ML|SL|SLK|V)[ -]?(\d{2,3}|Klasse)\b/); return m && `${m[1]}-Klasse`; },
+};
+function modelFamilies(list, marke = '') {
+  const serie = SERIEN[marke] || (() => null);
+  const items = list.map((m) => {
+    const name = m.name.replace(/^weitere\s+/i, '');
+    return { name: serie(name) || name, count: m.count || 0 };
+  });
+  const names = new Set(items.map((m) => m.name.toLowerCase()));
+  const family = (n) => {
+    const w = n.split(' ');
+    for (let i = 1; i < w.length; i++) if (names.has(w.slice(0, i).join(' ').toLowerCase())) return w.slice(0, i).join(' ');
+    return n;
+  };
+  const sum = new Map();
+  for (const m of items) { const f = family(m.name); sum.set(f, (sum.get(f) || 0) + m.count); }
+  return [...sum].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+}
+let showAllModels = false;
+async function renderModelChips() {
+  const marke = form.elements.marke.value;
+  const box = $('#model-chips');
+  const list = await fetchModels(marke);
+  if (form.elements.marke.value !== marke) return;
+  box.hidden = !list.length;
+  if (!list.length) return;
+  const picked = new Set(fahrzeuge.filter((e) => e.marke === marke).map(fahrzeugKey));
+  const shown = showAllModels ? list : list.slice(0, 12);
+  box.innerHTML = `<span class="small muted">Beliebte Modelle – antippen für mehrere:</span><div class="chips">${shown.map((m) => {
+    const key = fahrzeugKey({ marke, modell: m.name });
+    return `<label class="chip"><input type="checkbox" data-model="${esc(m.name)}" ${picked.has(key) ? 'checked' : ''}><span>${esc(m.name)}</span></label>`;
+  }).join('')}${list.length > 12 ? `<button type="button" class="link small" id="more-models">${showAllModels ? 'weniger' : `alle ${list.length}`}</button>` : ''}</div>`;
+}
+
+$('#model-chips').addEventListener('change', (e) => {
+  const cb = e.target.closest('input[data-model]');
+  if (!cb) return;
+  const entry = { marke: form.elements.marke.value, modell: cb.dataset.model };
+  if (cb.checked) {
+    // was im Modellfeld steht, zuerst übernehmen
+    if (form.elements.modell.value.trim()) commitPending();
+    addFahrzeuge([entry]);
+  } else {
+    fahrzeuge = fahrzeuge.filter((x) => fahrzeugKey(x) !== fahrzeugKey(entry));
+  }
+  renderFz();
+});
+$('#model-chips').addEventListener('click', (e) => {
+  if (e.target.id !== 'more-models') return;
+  showAllModels = !showAllModels;
+  renderModelChips();
+});
+$('#fz-add').onclick = () => {
+  const before = fahrzeuge.length;
+  commitPending();
+  if (fahrzeuge.length === before) toast('Erst Marke und/oder Modell wählen – dann „Hinzufügen“');
+  renderFz();
+  form.elements.modell.focus();
+};
+$('#ex-add').onclick = async () => {
+  const list = parseFahrzeuge(`${$('#ex-marke').value}:${$('#ex-modell').value}`, 30);
+  if (!list.length) return toast('Marke und/oder Modell zum Ausschließen wählen');
+  for (const e of list) if (!ausschluss.some((x) => fahrzeugKey(x) === fahrzeugKey(e))) ausschluss.push(e);
+  $('#ex-modell').value = '';
+  renderFz();
+};
+$('#ex-modell').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#ex-add').click(); } });
+$('#ex-marke').addEventListener('change', async () => {
+  const list = await fetchModels($('#ex-marke').value);
+  $('#ex-modelle').innerHTML = list.map((m) => `<option value="${esc(m.name)}"></option>`).join('');
+});
+form.addEventListener('click', (e) => {
+  const fz = e.target.closest('[data-rm-fz]');
+  const ex = e.target.closest('[data-rm-ex]');
+  if (fz) fahrzeuge.splice(+fz.dataset.rmFz, 1);
+  else if (ex) ausschluss.splice(+ex.dataset.rmEx, 1);
+  else return;
+  renderFz();
+});
+
+/** Hat die Suche überhaupt ein Kriterium? (sonst kämen einfach alle Autos Deutschlands) */
+const hasCriteria = (q) => [...q.keys()].some((k) => !['radius', 'seiten', 'quellen', 'nurPrivat', 'frisch'].includes(k));
+
 function formQuery() {
   const fd = new FormData(form);
   const q = new URLSearchParams();
+  const fz = allFahrzeuge();
+  if (fz.length === 1) {
+    if (fz[0].marke) q.set('marke', fz[0].marke);
+    if (fz[0].modell) q.set('modell', fz[0].modell);
+  } else if (fz.length > 1) q.set('fz', formatFahrzeuge(fz));
+  if (ausschluss.length) q.set('ohneFz', formatFahrzeuge(ausschluss));
   for (const k of FIELDS) {
     const v = (fd.get(k) ?? '').toString().trim();
     if (v) q.set(k, v);
@@ -89,8 +235,15 @@ function fillForm(q) {
   }
   const quellen = (q.get('quellen') || Object.keys(SOURCE_NAMES).join(',')).split(',');
   form.querySelectorAll('input[name=quelle]').forEach((cb) => { cb.checked = quellen.includes(cb.value); });
+  // ein Fahrzeug steht wie früher in Marke/Modell, mehrere als Chips
+  const list = q.get('fz') ? parseFahrzeuge(q.get('fz')) : parseFahrzeuge(`${q.get('marke') || ''}:${q.get('modell') || ''}`);
+  fahrzeuge = list.length > 1 ? list : [];
+  form.elements.marke.value = list.length > 1 ? list[list.length - 1].marke : list[0]?.marke || '';
+  form.elements.modell.value = list.length > 1 ? '' : list[0]?.modell || '';
+  ausschluss = parseFahrzeuge(q.get('ohneFz'), 30);
+  showAllModels = false;
   loadModels();
-  updateSaveButton();
+  renderFz();
 }
 
 // ---------- Beschreibung einer Suche (für gespeicherte Suchen und den Filter-Knopf am Handy) ----------
@@ -98,7 +251,9 @@ const range = (a, b, unit = '') => (a && b ? `${de(+a)}–${de(+b)}${unit}` : a 
 const yearRange = (a, b) => (a && b ? `EZ ${a}–${b}` : a ? `EZ ab ${a}` : b ? `EZ bis ${b}` : '');
 function describeQuery(q) {
   const labels = (k, list) => (q.get(k) || '').split(',').filter(Boolean).map((v) => list.find((x) => x.key === v)?.label || v);
-  const what = [markeName(q.get('marke')), q.get('modell')].filter(Boolean).join(' ');
+  const fz = q.get('fz') ? parseFahrzeuge(q.get('fz')) : parseFahrzeuge(`${q.get('marke') || ''}:${q.get('modell') || ''}`);
+  const what = fz.map(fahrzeugLabel).join(' + ');
+  const ohne = parseFahrzeuge(q.get('ohneFz'), 30);
   return {
     what: what || (q.get('stichwort') ? `„${q.get('stichwort')}“` : 'Alle Autos'),
     where: q.get('ort') ? `${q.get('ort')} +${q.get('radius') || 50} km` : 'ganz Deutschland',
@@ -111,6 +266,7 @@ function describeQuery(q) {
       q.get('nurPrivat') ? 'nur privat' : '',
       what && q.get('stichwort') ? `mit „${q.get('stichwort')}“` : '',
       q.get('ohne') ? `ohne „${q.get('ohne')}“` : '',
+      ohne.length ? `ohne ${ohne.map(fahrzeugLabel).join(', ')}` : '',
     ].filter(Boolean),
   };
 }
@@ -130,16 +286,13 @@ async function loadModels() {
   $('#modelle').innerHTML = '';
   if (!marke) return;
   try {
-    const res = await fetch(`api/modelle?marke=${encodeURIComponent(marke)}`);
-    const list = res.ok ? await res.json() : [];
+    const list = await fetchModels(marke);
     if (form.elements.marke.value !== marke) return;
     $('#modelle').innerHTML = list
-      .filter((m) => !/^weitere /i.test(m.name))
-      .sort((a, b) => b.count - a.count)
       .map((m) => `<option value="${esc(m.name)}">${m.count ? `${de(m.count)} Anzeigen` : ''}</option>`).join('');
   } catch { /* ohne Vorschläge geht es auch */ }
 }
-form.elements.marke.addEventListener('change', loadModels);
+form.elements.marke.addEventListener('change', () => { showAllModels = false; loadModels(); renderModelChips(); });
 
 $('#reset').onclick = () => {
   fillForm(new URLSearchParams());
@@ -149,8 +302,8 @@ $('#reset').onclick = () => {
 // ---------- Suche ----------
 async function search({ fresh = false } = {}) {
   const q = formQuery();
-  if (!q.get('marke') && !q.get('modell') && !q.get('stichwort')) {
-    $('#status').innerHTML = '<p class="card warn">Bitte eine Marke wählen oder ein Modell eingeben.</p>';
+  if (!hasCriteria(q)) {
+    $('#status').innerHTML = '<p class="card warn">Bitte eine Marke oder ein Modell wählen – oder ohne Marke mindestens einen Filter setzen (z. B. Karosserie und Preis).</p>';
     return;
   }
   if (fresh) q.set('frisch', '1');
@@ -183,6 +336,15 @@ function sourceSummary(data) {
   const link = (s, text) => (s.url ? ` · <a href="${esc(s.url)}" target="_blank" rel="noopener">${text}</a>` : '');
   return data.sources.map((s) => {
     const name = `<i class="dot src-${esc(s.id)}"></i><b>${esc(s.name)}</b>`;
+    if (s.parts) {
+      // mehrere Fahrzeuge: je Fahrzeug ein Link (fehlgeschlagene mit Grund)
+      const parts = s.parts.map((p) => (p.ok
+        ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.label)} (${p.count}) ↗</a>`
+        : p.blocked && p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(p.error)}">${esc(p.label)} ↗</a>`
+          : `<span class="fail" title="${esc(p.error)}">${esc(p.label)}: ${esc(p.error)}</span>`)).join(' · ');
+      const head = s.ok ? `${s.count} geladen` : s.blocked ? esc(s.error) : '';
+      return `<span class="src${!s.ok && !s.blocked ? ' fail' : ''}">${name} ${head} · ${parts}</span>`;
+    }
     if (s.ok) return `<span class="src ok">${name} ${s.count} geladen${s.total > s.count ? ` (von ${de(s.total)})` : ''}${link(s, 'im Portal öffnen ↗')}</span>`;
     // mobile.de sperrt automatische Abfragen meistens – kein Fehler der App, sondern ein Link mit den Filtern
     if (s.blocked) return `<span class="src">${name} ${esc(s.error)}${link(s, 'dort mit diesen Filtern öffnen ↗')}</span>`;
@@ -203,7 +365,7 @@ function render() {
   const list = visibleListings();
   const prices = list.map((l) => l.price).filter(Boolean).sort((a, b) => a - b);
   const median = prices.length ? prices[Math.floor(prices.length / 2)] : null;
-  const what = [markeName(d.criteria.marke), d.criteria.modell].filter(Boolean).join(' ') || d.criteria.stichwort;
+  const what = (d.criteria.fahrzeuge || []).map(fahrzeugLabel).join(' + ') || d.criteria.stichwort || 'aller Marken';
   const where = d.location ? `in ${esc(d.location.city || d.criteria.ort)} +${d.criteria.radius} km` : 'in ganz Deutschland';
   const nNew = state.newIds.size;
   $('#status').innerHTML = `<div class="card summary">
@@ -802,7 +964,7 @@ form.addEventListener('change', updateSaveButton);
 
 $('#save-search').onclick = async () => {
   const q = formQuery();
-  if (!q.get('marke') && !q.get('modell') && !q.get('stichwort')) return ask('Bitte zuerst eine Marke wählen oder ein Modell eingeben.');
+  if (!hasCriteria(q)) return ask('Bitte zuerst ein Fahrzeug wählen oder Filter setzen.');
   const key = queryKey(q);
   const i = savedIndex(key);
   if (i >= 0) {
@@ -949,4 +1111,4 @@ updateCounts();
 showTab();
 loadFavs();
 // erst die gespeicherten Suchen laden, damit "NEU" schon bei der ersten Suche stimmt
-loadUser().finally(() => { if (startQ.get('marke') || startQ.get('modell') || startQ.get('stichwort')) search(); });
+loadUser().finally(() => { if (hasCriteria(startQ)) search(); });

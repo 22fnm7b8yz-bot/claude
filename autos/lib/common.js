@@ -167,8 +167,59 @@ export const norm = (s) => String(s || '').toLowerCase().replace(/ë/g, 'e').rep
 
 /** Kommen alle Wörter des Modells im Text vor? ("Golf GTI" passt zu "VW Golf 7 GTI Performance") */
 export function containsModel(text, modell) {
+  const raw = String(text || '').toLowerCase();
   const hay = norm(text);
-  return String(modell || '').split(/[\s,]+/).map(norm).filter(Boolean).every((w) => hay.includes(w));
+  return String(modell || '').split(/[\s,]+/).filter(Boolean).every((word) => {
+    // Baureihen: "3er" passt zu 320d/M340i, "C-Klasse" zu C 200/C220d, "GLC-Klasse" zu GLC 300
+    const er = word.match(/^(\d)er$/i);
+    if (er) return new RegExp(`(^|[^\\d])${er[1]}(er\\b|\\d\\d[a-z]{0,2}\\b)`).test(raw);
+    const kl = word.match(/^([a-z]{1,3})-?klasse$/i);
+    if (kl) return new RegExp(`(^|[^a-z])${kl[1].toLowerCase()}[ -]?(\\d{2,3}|klasse)`).test(raw);
+    return hay.includes(norm(word));
+  });
+}
+
+// ---------- Mehrere Fahrzeuge / Ausschlüsse ----------
+// In der Adresse: fz=volkswagen:Golf|skoda:Octavia|bmw:  (Modell leer = alle Modelle der Marke)
+export const MAX_FAHRZEUGE = 8;
+const MARKE_KEYS = new Set(MARKEN.map(([k]) => k));
+export function parseFahrzeuge(text, max = MAX_FAHRZEUGE) {
+  const out = [];
+  for (const part of String(text || '').split('|')) {
+    const i = part.indexOf(':');
+    const marke = i < 0 ? '' : part.slice(0, i);
+    const modelle = clean(i < 0 ? part : part.slice(i + 1)).slice(0, 200);
+    // "Golf, Polo" = zwei Fahrzeuge
+    for (const m of (modelle ? modelle.split(',') : [''])) {
+      const e = { marke: MARKE_KEYS.has(marke) ? marke : '', modell: clean(m).slice(0, 60) };
+      if ((e.marke || e.modell) && !out.some((x) => fahrzeugKey(x) === fahrzeugKey(e))) out.push(e);
+    }
+  }
+  return out.slice(0, max);
+}
+export const fahrzeugKey = (e) => `${e.marke}:${norm(e.modell)}`;
+export const formatFahrzeuge = (list) => list.map((e) => `${e.marke}:${e.modell}`).join('|');
+export const fahrzeugLabel = (e) => [markeName(e.marke), e.modell].filter(Boolean).join(' ') || 'Alle Marken';
+
+/** Schreibweisen von Marken in Anzeigentiteln */
+const MARKEN_ALIAS = {
+  volkswagen: ['VW'], mercedes_benz: ['Mercedes', 'MB', 'Benz'], alfa_romeo: ['Alfa'], land_rover: ['Landrover', 'Range Rover'],
+  citroen: ['Citroën'], skoda: ['Škoda'], mini: ['MINI'], ds_automobiles: ['DS'],
+};
+/** Gehört die Anzeige zu dieser Marke? (Markenfeld oder die ersten Wörter des Titels) */
+export function matchesMake(l, marke) {
+  const names = [markeName(marke), marke.replace(/_/g, ' '), ...(MARKEN_ALIAS[marke] || [])].filter(Boolean).map(norm);
+  if (l.make) return names.some((n) => norm(l.make).startsWith(n) || n.startsWith(norm(l.make)));
+  const start = norm(String(l.title || '').split(/\s+/).slice(0, 2).join(' '));
+  return names.some((n) => start.startsWith(n));
+}
+/** Fällt die Anzeige unter einen Ausschluss (Marke und/oder Modell)? */
+export function isExcluded(l, e) {
+  if (!e.modell) return !!e.marke && matchesMake(l, e.marke);
+  if (!containsModel(`${l.model || ''} ${l.title || ''}`, e.modell)) return false;
+  if (!e.marke || matchesMake(l, e.marke)) return true;
+  // Titel ohne Markenname ("Golf 7 GTI …"): das Modell reicht – außer es steht eine andere Marke da
+  return !l.make && !MARKEN.some(([k]) => matchesMake(l, k));
 }
 
 /** Kriterien aus Query-Parametern lesen (Server) bzw. Formular (Browser) */
@@ -180,9 +231,13 @@ export function readCriteria(get) {
   const list = (k, allowed) => (get(k) || '').split(',').filter((x) => allowed.some((a) => a.key === x));
   const marke = MARKEN.some(([k]) => k === get('marke')) ? get('marke') : '';
   const year = (k) => { const y = num(k); return y && y >= 1950 && y <= 2100 ? Math.round(y) : null; };
+  // mehrere Fahrzeuge (fz) oder – wie bisher – eine Marke und ein Modell
+  const fahrzeuge = get('fz') ? parseFahrzeuge(get('fz')) : parseFahrzeuge(`${marke}:${clean(get('modell')).slice(0, 200)}`);
   return {
-    marke,
-    modell: clean(get('modell')).slice(0, 60),
+    marke: fahrzeuge[0]?.marke || '',
+    modell: fahrzeuge[0]?.modell || '',
+    fahrzeuge,
+    ohneFz: parseFahrzeuge(get('ohneFz'), 30),
     ort: clean(get('ort')).slice(0, 100),
     radius: Math.min(Math.max(num('radius') || 50, 5), 500),
     preisMin: num('preisMin'),
@@ -224,6 +279,7 @@ export function applyFilters(listings, c = {}) {
     const hay = `${l.title} ${l.version || ''} ${l.subtitle || ''} ${l.description || ''}`.toLowerCase();
     if (words.length && !words.every((w) => hay.includes(w))) return false;
     if (exclude.length && exclude.some((w) => hay.includes(w))) return false;
+    if (c.ohneFz?.length && c.ohneFz.some((e) => isExcluded(l, e))) return false;
     return true;
   });
 }

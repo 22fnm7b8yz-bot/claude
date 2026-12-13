@@ -438,3 +438,22 @@ dialog form.wide .btns { border-top: 1px solid var(--line); }
   .bar { width: 36px; }
   .info-btn { flex: 0 0 auto; }
 }
+
+/* ---------- Mehrere Fahrzeuge / Ausschlüsse ---------- */
+.fahrzeuge, .ausschluss { gap: 7px; }
+.fz-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.fz-list:empty { display: none; }
+.fz-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 11px; border-radius: 999px;
+  background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; }
+.fz-chip small { font-weight: 400; opacity: 0.85; }
+.fz-chip button { width: 22px; height: 22px; padding: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.22); color: #fff; font-size: 11px; }
+.fz-chip button:hover { background: rgba(255, 255, 255, 0.38); }
+.fz-chip.ex { background: color-mix(in srgb, var(--red) 12%, var(--card)); color: var(--red); border: 1px solid color-mix(in srgb, var(--red) 35%, transparent); }
+.fz-chip.ex button { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
+.fz-add { display: flex; gap: 8px; }
+.fz-add input { flex: 1 1 auto; min-width: 0; }
+.fz-add button { flex: 0 0 auto; height: 40px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+.model-chips { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.model-chips .chip span { padding: 4px 10px; font-size: 12.5px; }
+.model-chips .link { padding: 4px 6px; }
+.summary .sources .fail { color: var(--red); }
