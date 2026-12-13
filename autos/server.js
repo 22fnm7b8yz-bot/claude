@@ -60,7 +60,7 @@ async function pool(tasks, n) {
  */
 export async function runSearch(c, sourceIds, { fetch = globalThis.fetch, geocoder = geocode } = {}) {
   const anyFilter = c.fahrzeuge?.length || c.stichwort || c.ort || c.preisMin || c.preisMax || c.ezMin || c.ezMax || c.kmMax
-    || c.psMin || c.psMax || c.kraftstoff?.length || c.getriebe?.length || c.karosserie?.length || c.ohneFz?.length;
+    || c.psMin || c.psMax || c.kraftstoff?.length || c.getriebe?.length || c.karosserie?.length || c.ausstattung?.length || c.ohneFz?.length;
   if (!anyFilter) throw fail(400, 'Bitte ein Fahrzeug oder mindestens einen Filter angeben.');
     const entries = c.fahrzeuge?.length ? c.fahrzeuge : [{ marke: '', modell: '' }];
   const signal = AbortSignal.timeout(TIMEOUT_MS + (entries.length - 1) * 12e3);

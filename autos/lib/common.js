@@ -140,6 +140,52 @@ export const KAROSSERIEN = [
   { key: 'van', label: 'Van/Bus', as: '12', ka: 'bus' },
 ];
 
+/**
+ * Ausstattung („Extras“). as = Ausstattungs-Kennungen bei AutoScout24 (eq=…; mehrere = eine davon
+ * reicht nicht – AutoScout24 verlangt alle, darum nur eine Kennung je Merkmal), ka = Ja/Nein-Filter
+ * bei Kleinanzeigen, kw = Suchwort für die Volltextsuche bei Kleinanzeigen (wenn es keinen Ja/Nein-Filter gibt).
+ * Kann ein Portal ein Merkmal nicht filtern, prüft die App den Anzeigentext (text).
+ */
+export const AUSSTATTUNG = [
+  { key: 'panorama', label: 'Panoramadach', as: '50', ka: 'sunroof_b', text: /panorama/i },
+  { key: 'schiebedach', label: 'Schiebe-/Glasdach', as: '4', ka: 'sunroof_b', text: /schiebe|hebedach|glasdach|panorama|sunroof/i },
+  { key: 'ahk', label: 'Anhängerkupplung', as: '20', ka: 'trailer_coupling_b', text: /anh(ä|ae)nger ?kupplung|\bahk\b/i },
+  { key: 'sitzheizung', label: 'Sitzheizung', as: '34', ka: 'seat_heating_b', text: /sitzheizung|beheizbare (vorder)?sitze/i },
+  { key: 'standheizung', label: 'Standheizung', as: '52', kw: 'standheizung', text: /standheizung|webasto|eberspächer/i },
+  { key: 'leder', label: 'Lederausstattung', as: '6', kw: 'leder', text: /leder(?!lenkrad)|vollleder|teilleder/i },
+  { key: 'navi', label: 'Navigationssystem', as: '23', ka: 'navi_b', text: /navi/i },
+  { key: 'acc', label: 'Abstandstempomat (ACC)', as: '133', text: /\bacc\b|abstandstempomat|adaptive[rn]? (geschwindigkeitsregel|tempomat|cruise)|distronic|abstandsregel/i },
+  { key: 'tempomat', label: 'Tempomat', as: '38', ka: 'speed_control_b', text: /tempomat|geschwindigkeitsregel|cruise|distronic|\bacc\b/i },
+  { key: 'kamera', label: 'Rückfahrkamera', as: '130', kw: 'kamera', text: /r(ü|ue)ckfahrkamera|kamera|360/i },
+  { key: 'pdc', label: 'Einparkhilfe', as: '40', ka: 'park_assistant_b', text: /einparkhilfe|parkpilot|parktronic|\bpdc\b|parksensor|park ?distance|parkassist/i },
+  { key: 'led', label: 'LED-Scheinwerfer', as: '140', ka: 'xenon_led_light_b', text: /led[- ]?(scheinwerfer|licht|matrix|haupt)|matrix|voll[- ]?led|iq\.light/i },
+  { key: 'headup', label: 'Head-up-Display', as: '123', kw: 'head-up', text: /head[- ]?up|\bhud\b/i },
+  { key: 'carplay', label: 'Apple CarPlay', as: '221', kw: 'carplay', text: /carplay|app[- ]?connect|smartphone[- ]?(integration|interface)/i },
+  { key: 'allrad', label: 'Allrad', as: '11', kw: 'allrad', text: /allrad|4motion|quattro|xdrive|4matic|4x4|awd|4wd/i },
+  { key: 'heckklappe', label: 'El. Heckklappe', as: '139', text: /(elektrische|el\.|automatische) heckklappe|heckklappe elektr|easy open/i },
+  { key: 'lenkradheizung', label: 'Lenkradheizung', as: '136', kw: 'lenkradheizung', text: /lenkradheizung|beheizbares lenkrad|lenkrad beheizbar/i },
+  { key: 'sitzbelueftung', label: 'Sitzbelüftung', as: '154', kw: 'sitzbelüftung', text: /sitzbel(ü|ue)ftung|belüftete sitze|klimatisierte sitze/i },
+  { key: 'massage', label: 'Massagesitze', as: '145', kw: 'massage', text: /massage/i },
+  { key: 'luftfederung', label: 'Luftfederung', as: '144', kw: 'luftfederung', text: /luftfederung|airmatic|air suspension/i },
+  { key: 'sportpaket', label: 'Sportpaket', as: '112', text: /sportpaket|m[- ]?sport|s[- ]?line|r[- ]?line|amg[- ]?line|\bfr\b|st[- ]?line|gt[- ]?line/i },
+  { key: 'scheckheft', label: 'Scheckheftgepflegt', ka: 'full_service_history_b', text: /scheckheft|serviceheft|checkheft/i },
+  { key: 'nichtraucher', label: 'Nichtraucher', ka: 'non_smoking_b', text: /nichtraucher/i },
+];
+
+/** Text, in dem die App nach Ausstattung sucht (Titel, Untertitel, Beschreibung, Ausstattungsliste) */
+const ausstattungsText = (l) => `${l.title || ''} ${l.version || ''} ${l.subtitle || ''} ${l.description || ''} ${(l.equipment || []).join(' ')}`;
+
+/** Erfüllt ein Inserat die gewählte Ausstattung? Merkmale, die das Portal selbst gefiltert hat, gelten als erfüllt. */
+export function hatAusstattung(l, keys = []) {
+  const text = ausstattungsText(l);
+  return keys.every((k) => {
+    const a = AUSSTATTUNG.find((x) => x.key === k);
+    if (!a) return true;
+    const portal = l.source === 'autoscout' ? a.as : l.source === 'kleinanzeigen' ? a.ka || a.kw : null;
+    return !!portal || a.text.test(text);
+  });
+}
+
 /** Kraftstoff-Text der Portale auf unseren Schlüssel abbilden */
 export function fuelKey(text) {
   const t = String(text || '').toLowerCase();
@@ -250,6 +296,7 @@ export function readCriteria(get) {
     kraftstoff: list('kraftstoff', KRAFTSTOFFE),
     getriebe: list('getriebe', GETRIEBE),
     karosserie: list('karosserie', KAROSSERIEN),
+    ausstattung: list('ausstattung', AUSSTATTUNG),
     nurPrivat: get('nurPrivat') === '1' || get('nurPrivat') === 'true',
     stichwort: clean(get('stichwort')),
     ohne: clean(get('ohne')),
@@ -280,6 +327,7 @@ export function applyFilters(listings, c = {}) {
     if (words.length && !words.every((w) => hay.includes(w))) return false;
     if (exclude.length && exclude.some((w) => hay.includes(w))) return false;
     if (c.ohneFz?.length && c.ohneFz.some((e) => isExcluded(l, e))) return false;
+    if (c.ausstattung?.length && !hatAusstattung(l, c.ausstattung)) return false;
     return true;
   });
 }

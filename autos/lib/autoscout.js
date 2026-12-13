@@ -1,6 +1,6 @@
 // AutoScout24 – liest die Trefferliste der Webseite. Die Seite ist mit Next.js gebaut und enthält
 // alle Anzeigen als JSON im <script id="__NEXT_DATA__">. Detailseiten genauso (für den Vergleich).
-import { parseNumber, parseMonth, parsePower, fuelKey, gearKey, clean, decodeEntities, containsModel, KRAFTSTOFFE, GETRIEBE, KAROSSERIEN } from './common.js';
+import { parseNumber, parseMonth, parsePower, fuelKey, gearKey, clean, decodeEntities, containsModel, KRAFTSTOFFE, GETRIEBE, KAROSSERIEN, AUSSTATTUNG } from './common.js';
 
 export const id = 'autoscout';
 export const name = 'AutoScout24';
@@ -58,6 +58,8 @@ export function buildUrl(c, { page = 1, geo = null, withModel = true, slug = nul
   if (gear) p.set('gear', gear);
   const body = codes(c.karosserie || [], KAROSSERIEN);
   if (body) p.set('body', body);
+  const eq = [...new Set((c.ausstattung || []).map((k) => AUSSTATTUNG.find((a) => a.key === k)?.as).filter(Boolean))];
+  if (eq.length) p.set('eq', eq.join(','));
   if (c.nurPrivat) p.set('custtype', 'P');
   if (page > 1) p.set('page', String(page));
   return `${BASE}/${path}?${p}`;
