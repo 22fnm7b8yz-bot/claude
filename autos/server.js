@@ -13,10 +13,12 @@ import { readCriteria, applyFilters, mergeDuplicates, interleave, MARKEN } from 
 import { geocode } from './lib/geo.js';
 import * as autoscout from './lib/autoscout.js';
 import * as kleinanzeigen from './lib/kleinanzeigen.js';
+import * as mobile from './lib/mobile.js';
+import { createBenutzerDaten, userIdFrom } from './lib/benutzer.js';
 import { createMerkliste, userFrom } from './lib/merkliste.js';
 import { exportXlsx, createExportStore } from './lib/export.js';
 
-export const SOURCES = { [autoscout.id]: autoscout, [kleinanzeigen.id]: kleinanzeigen };
+export const SOURCES = { [autoscout.id]: autoscout, [kleinanzeigen.id]: kleinanzeigen, [mobile.id]: mobile };
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const JS = 'text/javascript; charset=utf-8';
@@ -52,8 +54,8 @@ export async function runSearch(c, sourceIds, { fetch = globalThis.fetch, geocod
   // Ohne Marke/Modell, aber mit Suchbegriff: der Begriff dient als Modell (Freitext)
   const crit = !c.marke && !c.modell ? { ...c, modell: c.stichwort } : c;
 
-  const ids = sourceIds.filter((s) => SOURCES[s]);
-  const results = await Promise.all(ids.map(async (sid) => {
+  const wanted = sourceIds.filter((s) => SOURCES[s]);
+  const results = await Promise.all(wanted.map(async (sid) => {
     const src = SOURCES[sid];
     const started = Date.now();
     try {
@@ -62,12 +64,16 @@ export async function runSearch(c, sourceIds, { fetch = globalThis.fetch, geocod
     } catch (e) {
       const msg = e.name === 'TimeoutError' ? 'Zeitüberschreitung' : e.message;
       console.warn(`[${sid}] ${msg}`);
-      return { id: sid, name: src.name, ok: false, error: msg, count: 0, ms: Date.now() - started, listings: [] };
+      let url;
+      try { url = src.buildUrl(crit, { geo }); } catch { /* ohne Link */ }
+      return { id: sid, name: src.name, ok: false, error: msg, blocked: !!e.blocked, url, count: 0, ms: Date.now() - started, listings: [] };
     }
   }));
 
   // Beide Portale liefern "neueste zuerst" – abwechselnd mischen, Reihenfolge merken (Sortierung "neu")
-  const mixed = interleave(results.map((r) => r.listings));
+  // dieselbe Anzeige nur einmal (Top-Anzeigen tauchen bei Kleinanzeigen auch in der normalen Liste auf)
+  const ids = new Set();
+  const mixed = interleave(results.map((r) => r.listings)).filter((l) => !ids.has(l.id) && ids.add(l.id));
   mixed.forEach((l, i) => { l.rank = i; });
   const listings = applyFilters(mergeDuplicates(mixed), c);
   return {
@@ -81,7 +87,9 @@ export async function runSearch(c, sourceIds, { fetch = globalThis.fetch, geocod
 
 /** Detailseite einer Anzeige (für den Vergleich), 30 Minuten gemerkt */
 export async function loadDetails(url, { fetch = globalThis.fetch } = {}) {
-  const src = url.startsWith('https://www.autoscout24.de/') ? autoscout : url.startsWith('https://www.kleinanzeigen.de/') ? kleinanzeigen : null;
+  const src = url.startsWith('https://www.autoscout24.de/') ? autoscout
+    : url.startsWith('https://www.kleinanzeigen.de/') ? kleinanzeigen
+    : url.startsWith('https://suchen.mobile.de/') ? mobile : null;
   if (!src) throw fail(400, 'Unbekanntes Portal');
   const hit = detailCache.get(url);
   if (hit && Date.now() - hit.at < 30 * 60e3) return hit.data;
@@ -107,6 +115,7 @@ async function readJson(req, limit = 100e3) {
 
 export function createServer({
   merkliste = createMerkliste(path.join(DATA_DIR, 'merkliste.json')),
+  benutzer = createBenutzerDaten(path.join(DATA_DIR, 'benutzer')),
   exports = createExportStore(),
   fetch = globalThis.fetch,
 } = {}) {
@@ -152,6 +161,13 @@ export function createServer({
           'Cache-Control': 'no-store',
         });
         return res.end(file.buffer);
+      }
+      // Gespeicherte Suchen und "gesehen"-Markierungen – pro Home-Assistant-Benutzer
+      if (url.pathname === '/api/benutzer') {
+        const id = userIdFrom(req);
+        if (req.method === 'GET') return send(res, 200, { ...(await benutzer.get(id)), user: userFrom(req) });
+        if (req.method === 'PUT') return send(res, 200, await benutzer.put(id, await readJson(req, 2e6)));
+        return send(res, 405, { error: 'Methode nicht erlaubt' });
       }
       if (url.pathname === '/api/merkliste' && req.method === 'GET') {
         return send(res, 200, { items: await merkliste.list(), user: userFrom(req) });

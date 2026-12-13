@@ -5,7 +5,7 @@ import { buildWorkbook } from './xlsx.js';
 import { cleanListing } from './merkliste.js';
 import { fmtMonth, ageYears, kmPerYear, fuelLabel, gearLabel, compareRows, compareEquipment, compareText, PREIS_BEWERTUNG } from './common.js';
 
-export const SOURCE_NAMES = { autoscout: 'AutoScout24', kleinanzeigen: 'Kleinanzeigen' };
+export const SOURCE_NAMES = { autoscout: 'AutoScout24', kleinanzeigen: 'Kleinanzeigen', mobile: 'mobile.de' };
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 const yesNo = (v) => (v === true ? 'ja' : v === false ? 'nein' : '');
 
