@@ -4,6 +4,7 @@ import {
   applyFilters, sortListings, shareText, fmtMonth, fuelLabel, gearLabel, kmPerYear,
   compareRows, compareEquipment, compareText, MARKEN, KRAFTSTOFFE, GETRIEBE, KAROSSERIEN, PREIS_BEWERTUNG, markeName,
 } from './lib/common.js';
+import { bewerte, erklaerung, BEREICHE } from './lib/bewertung.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -193,7 +194,7 @@ function visibleListings() {
   const d = state.data;
   if (!d) return [];
   const list = applyFilters(d.listings, { ...d.criteria, stichwort: $('#filter').value, ohne: d.criteria.ohne });
-  return sortListings(state.onlyNew ? list.filter((l) => state.newIds.has(l.id)) : list, $('#sort').value);
+  return sortBy(state.onlyNew ? list.filter((l) => state.newIds.has(l.id)) : list, $('#sort').value);
 }
 
 function render() {
@@ -225,6 +226,22 @@ function render() {
   renderMorePortals(d.criteria);
   updateSaveButton();
   if (sel.on && sel.scope === 'suche') updateSelbar();
+}
+
+// Sortieren; "punkte" = Gesamtbewertung (wird hier im Browser berechnet), sonst wie im Server
+// Für die Bewertung die vollständigste Fassung eines Autos nehmen (Details aus Vergleich/Merkliste)
+function richest(l) {
+  const c = compare.find((x) => x.id === l.id && x.detailsLoaded);
+  if (c) return { ...l, ...c };
+  const f = favs[l.id]?.listing;
+  return f?.detailsLoaded ? { ...l, ...f, marketPrice: l.marketPrice ?? f.marketPrice, marketN: l.marketN ?? f.marketN } : l;
+}
+const score = (l) => bewerte(richest(l));
+
+function sortBy(list, key) {
+  if (key !== 'punkte') return sortListings(list, key);
+  const score = new Map(list.map((l) => [l.id, bewerte(richest(l)).total ?? -1]));
+  return [...list].sort((a, b) => score.get(b.id) - score.get(a.id));
 }
 
 function relTime(iso) {
@@ -287,6 +304,7 @@ function card(l) {
       ${fav?.note ? `<div class="note small">📝 ${esc(fav.note)}${fav.noteBy ? ` <span class="muted">– ${esc(fav.noteBy)}</span>` : ''}</div>` : ''}
     </div>
     <div class="side">
+      ${scoreBadge(l)}
       <div class="price">${l.price != null ? eur(l.price) : esc(l.priceText || 'Preis auf Anfrage')}
         ${/VB/.test(l.priceText || '') ? '<span class="muted small">VB</span>' : ''}
         ${rating ? `<div><span class="rating ${rating.cls}" title="Bewertung des Portals im Vergleich zu ähnlichen Autos">${rating.label}</span></div>` : ''}</div>
@@ -298,6 +316,47 @@ function card(l) {
     </div>
   </article>`;
 }
+
+function scoreBadge(l) {
+  const b = score(l);
+  if (b.total == null) return '';
+  return `<button type="button" class="score ${b.stufe.cls}" data-act="score" title="Bewertung – antippen für Details">
+    <b>${b.total}</b><span>${esc(b.stufe.label)}</span></button>`;
+}
+
+/** Aufschlüsselung der Punkte für ein Auto */
+function showScore(l) {
+  const b = score(l);
+  const d = $('#dialog');
+  d.innerHTML = `<form method="dialog" class="wide">
+      <div class="dlg-head"><span class="score big ${b.stufe.cls}"><b>${b.total}</b><span>${esc(b.stufe.label)}</span></span>
+        <div><b>${esc(l.title)}</b><div class="muted small">${esc(l.version || '')}</div></div></div>
+      <div class="dlg-body">
+        <table class="score-table"><thead><tr><th>Bereich</th><th>Punkte</th><th>Gewicht</th></tr></thead><tbody>
+        ${b.parts.map((p) => `<tr class="${p.score == null ? 'off' : ''}"><td><b>${esc(p.label)}</b><div class="small muted">${esc(p.detail)}</div></td>
+          <td class="num">${p.score == null ? '–' : `<span class="bar"><i style="width:${p.score}%"></i></span>${p.score}`}</td>
+          <td class="num">${p.score == null ? 'entfällt' : `${String(p.effWeight).replace('.', ',')} %`}</td></tr>`).join('')}
+        </tbody></table>
+        <p class="small muted">Gesamt = Summe aus Punkten × Gewicht. Bereiche ohne Angaben entfallen, die anderen zählen dann anteilig mehr.</p>
+      </div>
+      <div class="btns"><button value="ok" class="primary">OK</button><button type="button" id="score-help">Wie wird bewertet?</button></div>
+    </form>`;
+  d.querySelector('#score-help').onclick = () => { d.close(); showScoreHelp(); };
+  d.showModal();
+}
+
+/** Erklärung des Bewertungssystems (aus denselben Tabellen wie die Rechnung) */
+function showScoreHelp() {
+  const d = $('#dialog');
+  d.innerHTML = `<form method="dialog" class="wide">
+      <div class="dlg-head"><div><b>So wird bewertet</b><div class="muted small">${BEREICHE.map((x) => `${esc(x.label)} ${x.weight} %`).join(' · ')}</div></div></div>
+      <div class="dlg-body help">${erklaerung().map((sec) => `<h4>${esc(sec.titel)}</h4>${sec.text.map((t) => `<p>${esc(t)}</p>`).join('')}`).join('')}</div>
+      <div class="btns"><button value="ok" class="primary">OK</button></div>
+    </form>`;
+  d.showModal();
+  d.querySelector('.dlg-body').scrollTop = 0;
+}
+$('#score-info').onclick = showScoreHelp;
 
 function renderMorePortals(c) {
   const q = encodeURIComponent([markeName(c.marke), c.modell].filter(Boolean).join(' '));
@@ -316,6 +375,7 @@ document.addEventListener('click', async (e) => {
   if (!btn) return;
   const id = btn.closest('[data-id]').dataset.id;
   const act = btn.dataset.act;
+  if (act === 'score') return showScore(findListing(id));
   if (act === 'cmp') {
     if (inCompare(id)) removeFromCompare(id);
     else addToCompare([findListing(id)]);
@@ -581,7 +641,20 @@ function renderCompare() {
         <button type="button" data-cmp="remove">✕ entfernen</button>
         <button type="button" data-act="fav" class="${favs[l.id] ? 'on' : ''}">${favs[l.id] ? '★' : '☆'}</button>
       </div></td>`).join('');
-  const body = rows.map((r) => {
+  // Bewertung oben: Gesamt und Teilbereiche, beste grün / schlechteste rot
+  const scores = list.map((l) => bewerte(l));
+  const scoreRow = (label, vals, render) => {
+    const nums = vals.filter((v) => v != null);
+    const hi = Math.max(...nums);
+    const lo = Math.min(...nums);
+    const diff = nums.length >= 2 && hi !== lo;
+    return `<tr><th scope="row">${label}</th>${vals.map((v, i) => `<td class="${diff && v === hi ? 'best' : diff && v === lo ? 'worst' : ''}">${v == null ? '<span class="muted">–</span>' : render(v, i)}</td>`).join('')}</tr>`;
+  };
+  const scoreRows = `
+    ${scoreRow('Bewertung <button type="button" class="info" data-cmp="help" title="Wie wird bewertet?">ⓘ</button>', scores.map((b) => b.total),
+      (v, i) => `<button type="button" class="score ${scores[i].stufe.cls}" data-cmp="score" data-i="${i}"><b>${v}</b><span>${esc(scores[i].stufe.label)}</span></button>`)}
+    ${scores[0].parts.map((p, k) => scoreRow(`<span class="sub">${esc(p.label)}</span>`, scores.map((b) => b.parts[k].score), (v) => `<span class="bar"><i style="width:${v}%"></i></span>${v}`)).join('')}`;
+  const body = scoreRows + rows.map((r) => {
     const texts = list.map((l, i) => compareText(r, l, r.values[i], SOURCE_NAMES));
     const same = list.length > 1 && texts.every((t) => t === texts[0]);
     return `<tr class="${same ? 'same' : ''}"><th scope="row">${esc(r.label)}</th>${list.map((l, i) => cell(r, l, i)).join('')}</tr>`;
@@ -621,6 +694,9 @@ function renderCompare() {
 }
 
 $('#cmp').addEventListener('click', (e) => {
+  if (e.target.closest('[data-cmp=help]')) return showScoreHelp();
+  const sc = e.target.closest('[data-cmp=score]');
+  if (sc) return showScore(compare[+sc.dataset.i]);
   const b = e.target.closest('[data-cmp=remove]');
   if (!b) return;
   removeFromCompare(b.closest('[data-id]').dataset.id);

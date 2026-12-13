@@ -339,6 +339,10 @@ Anzeigen **nebeneinander vergleichen** und als **Excel-Liste** herunterladen.
 - **Auswählen** (wie in der iPhone-Fotos-App): Autos antippen → **Excel**, **Vergleichen**, **Teilen**, **Merken**
 - **Excel**: Blatt *Autos* (47 Spalten, Links klickbar, Filter) und ab zwei Autos Blatt *Vergleich* (nebeneinander, farbig)
 - **Gemeinsame Merkliste** mit Notizen auf dem Server; Suche steckt in der Adresszeile (Lesezeichen/teilen)
+- **Bewertung 0–100 Punkte** je Inserat: Preis im Marktvergleich 35 % (eigene Marktpreis-Schätzung per Regression über
+  alle Treffer: ln Preis ~ Alter + Alter² + km + ln PS, plus Preisbewertung des Portals), Laufleistung 20 %, Alter 15 %,
+  Zustand & Historie 15 % (Signale aus Daten und Text), Inserat & Anbieter 10 %, Entfernung 5 %; sortierbar, Aufschlüsselung
+  pro Auto, Erklärtext aus denselben Tabellen wie die Rechnung, im Vergleich und in Excel
 - **Gespeicherte Suchen** pro Home-Assistant-Benutzer (Reiter *Gespeichert*): alle auf einmal prüfen, Anzahl neuer
   Angebote, neue Autos in der Liste mit **NEU** markiert
 - Design im Stil eines Fahrzeugportals: Filterspalte links, Trefferkarten im Querformat mit Eckdaten-Symbolen und Preis
@@ -361,6 +365,7 @@ Updates: `version` in `autos/config.yaml` erhöhen. Ohne Home Assistant: `docker
 | `autos/lib/autoscout.js` | AutoScout24: Such-URL, Trefferliste, Detailseite |
 | `autos/lib/kleinanzeigen.js` | Kleinanzeigen: Ort-ID, Modelle, Such-URL, Trefferliste, Detailseite |
 | `autos/lib/mobile.js` | mobile.de: Such-URL, Trefferliste (tolerant), Sperre erkennen, Marken-/Modellprüfung |
+| `autos/lib/bewertung.js` | Bewertung (Punkte-Kurven, Gewichte, Marktpreis-Regression, Erklärtext) – Server und Browser |
 | `autos/lib/benutzer.js` | Gespeicherte Suchen und „gesehen“-Listen pro Benutzer |
 | `autos/lib/common.js` | Zahlen/Daten lesen, Filter, Sortierung, Dubletten, Vergleich, Text zum Teilen (Server und Browser) |
 | `autos/lib/export.js`, `xlsx.js` | Excel mit Blatt „Autos“ und „Vergleich“ (eigener .xlsx-Schreiber, mehrere Blätter, Farben) |

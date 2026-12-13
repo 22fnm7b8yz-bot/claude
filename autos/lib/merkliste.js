@@ -51,6 +51,8 @@ export function cleanListing(l = {}) {
     phone: str(l.phone, 40),
     priceRating: str(l.priceRating, 20) || null,
     priceMedian: numOrNull(l.priceMedian),
+    marketPrice: numOrNull(l.marketPrice),
+    marketN: numOrNull(l.marketN),
     condition: str(l.condition, 30),
     tags: Array.isArray(l.tags) ? l.tags.slice(0, 6).map((t) => str(t, 40)) : [],
     // Daten von der Detailseite (falls schon geladen)
