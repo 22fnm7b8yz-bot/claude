@@ -22,8 +22,17 @@ export function modelSlug(modell) {
 
 const codes = (keys, table) => [...new Set(keys.flatMap((k) => (table.find((t) => t.key === k)?.as || '').split(',')).filter(Boolean))].join(',');
 
-export function buildUrl(c, { page = 1, geo = null, withModel = true } = {}) {
-  const path = ['lst', makeSlug(c.marke), c.marke && withModel ? modelSlug(c.modell) : ''].filter(Boolean).join('/');
+/** Pfade, unter denen AutoScout24 ein Modell kennen könnte ("GLC-Klasse" → glc-klasse, glc; "ML-Klasse" → m-klasse) */
+export function modelSlugs(modell) {
+  const s = modelSlug(modell);
+  const out = [s];
+  const kl = s.match(/^([a-z]+)-klasse$/);
+  if (kl) out.push(kl[1], kl[1] === 'ml' ? 'm-klasse' : `${kl[1]}-class`);
+  return [...new Set(out)].filter(Boolean);
+}
+
+export function buildUrl(c, { page = 1, geo = null, withModel = true, slug = null } = {}) {
+  const path = ['lst', makeSlug(c.marke), c.marke && withModel ? slug || modelSlug(c.modell) : ''].filter(Boolean).join('/');
   const p = new URLSearchParams({ atype: 'C', cy: 'D', damaged_listing: 'exclude', sort: 'age', desc: '1' });
   if (c.ort) {
     // Online-Kauf mit Lieferung (Standort "Helgoland", 700 km weg) passt nicht zu einer Umkreissuche
@@ -149,9 +158,14 @@ async function fetchPage(url, { fetch, signal }) {
 
 export async function search(c, geo, { fetch = globalThis.fetch, signal } = {}) {
   // AutoScout24 hat keine Freitextsuche: ein Modell ohne Marke lässt sich nicht sinnvoll suchen
-  if (c.modell && !c.marke) throw new Error('Für die Modellsuche bei AutoScout24 bitte eine Marke wählen');
+  if (c.modell && !c.marke) throw Object.assign(new Error('sucht Modelle nur zusammen mit einer Marke'), { skip: true });
   let withModel = !!(c.marke && c.modell);
-  let first = await fetchPage(buildUrl(c, { geo, withModel }), { fetch, signal });
+  let slug = null;
+  let first = null;
+  for (const s of withModel ? modelSlugs(c.modell) : [null]) {
+    first = await fetchPage(buildUrl(c, { geo, withModel, slug: s }), { fetch, signal });
+    if (first) { slug = s; break; }
+  }
   if (!first && withModel) {
     // Modellname unbekannt → nur nach Marke suchen und selbst filtern
     withModel = false;
@@ -162,7 +176,7 @@ export async function search(c, geo, { fetch = globalThis.fetch, signal } = {}) 
   const seen = new Set(all.map((l) => l.id));
   const pages = Math.min(c.seiten, first.pages, 20);
   for (let page = 2; page <= pages; page++) {
-    const r = await fetchPage(buildUrl(c, { geo, withModel, page }), { fetch, signal });
+    const r = await fetchPage(buildUrl(c, { geo, withModel, slug, page }), { fetch, signal });
     const fresh = (r?.listings || []).filter((l) => !seen.has(l.id));
     fresh.forEach((l) => seen.add(l.id));
     all.push(...fresh);
@@ -171,7 +185,7 @@ export async function search(c, geo, { fetch = globalThis.fetch, signal } = {}) 
   // Ohne Marke oder ohne bekanntes Modell: Modelltext selbst prüfen
   const needsCheck = c.modell && !withModel;
   const listings = needsCheck ? all.filter((l) => matchesModel(l, c.modell)) : all;
-  return { listings, total: needsCheck ? listings.length : first.total, url: buildUrl(c, { geo, withModel }) };
+  return { listings, total: needsCheck ? listings.length : first.total, url: buildUrl(c, { geo, withModel, slug }) };
 }
 
 // ---------- Detailseite (für den Vergleich) ----------

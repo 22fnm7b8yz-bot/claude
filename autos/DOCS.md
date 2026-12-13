@@ -11,6 +11,14 @@ Nach dem Start erscheint **Autosuche** in der Seitenleiste von Home Assistant (f
    **Modell** eintippen (Vorschläge erscheinen), optional Ort/PLZ mit Umkreis, Preis, Erstzulassung,
    Kilometer, PS, Kraftstoff, Getriebe. Unter „Weitere Filter“: Karosserie, nur Privat, Wörter, die
    vorkommen müssen oder nicht dürfen, Anzahl Seiten je Portal, Portale an/aus.
+   - **Mehrere Fahrzeuge auf einmal** (bis 8): nach der Marke die beliebten Modelle antippen (BMW als
+     1er/3er/5er …, Mercedes als A-/C-/E-Klasse …), oder Modell eintippen und **＋ Weiteres** – dann
+     die nächste Marke wählen. Auch „Golf, Polo“ mit Komma geht. Jedes Fahrzeug wird bei jedem Portal
+     einzeln abgefragt (ab 4 Fahrzeugen höchstens 2 Seiten je Portal), die Treffer landen in einer Liste.
+   - **Ausschließen** (unter „Weitere Filter“): ganze Marken (z. B. Fiat) oder einzelne Modelle
+     (z. B. VW Golf GTI). Damit geht auch eine Suche **ohne Marke**, etwa „Kombi, Diesel, bis 15.000 €,
+     aber ohne Fiat und Dacia“ – dann muss mindestens ein Filter gesetzt sein; mobile.de wird ohne Marke
+     nicht abgefragt.
 2. **Angebote suchen** – die Portale werden live abgefragt. Dasselbe Auto auf beiden Portalen wird zusammengefasst
    („auch bei …“). AutoScout24 liefert zusätzlich eine Preisbewertung (Top-Preis … Hoher Preis).
 3. **Vergleichen**: bei einem Auto auf „⇄ vergleichen“ tippen, oder **Auswählen** → mehrere Autos antippen →

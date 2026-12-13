@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { readCriteria, applyFilters, mergeDuplicates, interleave, MARKEN } from './lib/common.js';
+import { readCriteria, applyFilters, mergeDuplicates, interleave, fahrzeugLabel, MARKEN } from './lib/common.js';
 import { geocode } from './lib/geo.js';
 import * as autoscout from './lib/autoscout.js';
 import * as kleinanzeigen from './lib/kleinanzeigen.js';
@@ -44,45 +44,86 @@ const detailCache = new Map();
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
-/** Alle gewählten Portale parallel abfragen; ein Fehler bei einem Portal stoppt die anderen nicht */
+/** Höchstens n Aufgaben gleichzeitig (schont die Portale bei mehreren Fahrzeugen) */
+async function pool(tasks, n) {
+  const out = new Array(tasks.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, tasks.length) }, async () => {
+    while (next < tasks.length) { const i = next++; out[i] = await tasks[i](); }
+  }));
+  return out;
+}
+
+/**
+ * Alle gewählten Portale abfragen – bei mehreren Fahrzeugen jedes Fahrzeug bei jedem Portal.
+ * Ein Fehler bei einem Portal stoppt die anderen nicht.
+ */
 export async function runSearch(c, sourceIds, { fetch = globalThis.fetch, geocoder = geocode } = {}) {
-  if (!c.marke && !c.modell && !c.stichwort) throw fail(400, 'Bitte eine Marke, ein Modell oder einen Suchbegriff angeben.');
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const anyFilter = c.fahrzeuge?.length || c.stichwort || c.ort || c.preisMin || c.preisMax || c.ezMin || c.ezMax || c.kmMax
+    || c.psMin || c.psMax || c.kraftstoff?.length || c.getriebe?.length || c.karosserie?.length || c.ohneFz?.length;
+  if (!anyFilter) throw fail(400, 'Bitte ein Fahrzeug oder mindestens einen Filter angeben.');
+    const entries = c.fahrzeuge?.length ? c.fahrzeuge : [{ marke: '', modell: '' }];
+  const signal = AbortSignal.timeout(TIMEOUT_MS + (entries.length - 1) * 12e3);
   let geo = null;
   if (c.ort) {
     geo = await geocoder(c.ort, { fetch, signal }).catch(() => null);
     if (!geo && !/^\d{5}$/.test(c.ort)) throw fail(404, `Ort „${c.ort}“ wurde nicht gefunden.`);
   }
-  // Ohne Marke/Modell, aber mit Suchbegriff: der Begriff dient als Modell (Freitext)
-  const crit = !c.marke && !c.modell ? { ...c, modell: c.stichwort } : c;
-
+  // viele Fahrzeuge → weniger Seiten je Fahrzeug, damit die Suche nicht ewig dauert
+  const seiten = entries.length > 3 ? Math.min(c.seiten, 2) : c.seiten;
   const wanted = sourceIds.filter((s) => SOURCES[s]);
-  const results = await Promise.all(wanted.map(async (sid) => {
+  const jobs = entries.flatMap((e) => wanted.map((sid) => async () => {
     const src = SOURCES[sid];
+    // Ohne Marke/Modell, aber mit Suchbegriff: der Begriff dient als Modell (Freitext)
+    const crit = { ...c, ...e, seiten, ...(!e.marke && !e.modell && c.stichwort ? { modell: c.stichwort } : {}) };
+    const label = fahrzeugLabel(e);
     const started = Date.now();
     try {
       const r = await src.search(crit, geo, { fetch, signal });
-      return { id: sid, name: src.name, ok: true, count: r.listings.length, total: r.total, url: r.url, ms: Date.now() - started, listings: r.listings };
-    } catch (e) {
-      const msg = e.name === 'TimeoutError' ? 'Zeitüberschreitung' : e.message;
-      console.warn(`[${sid}] ${msg}`);
+      r.listings.forEach((l) => { l.group = label; });
+      return { sid, label, ok: true, count: r.listings.length, total: r.total, url: r.url, ms: Date.now() - started, listings: r.listings };
+    } catch (err) {
+      const msg = err.name === 'TimeoutError' ? 'Zeitüberschreitung' : err.message;
+      if (!err.skip) console.warn(`[${sid}] ${label}: ${msg}`);
       let url;
       try { url = src.buildUrl(crit, { geo }); } catch { /* ohne Link */ }
-      return { id: sid, name: src.name, ok: false, error: msg, blocked: !!e.blocked, url, count: 0, ms: Date.now() - started, listings: [] };
+      return { sid, label, ok: false, error: msg, blocked: !!(err.blocked || err.skip), url, count: 0, ms: Date.now() - started, listings: [] };
     }
   }));
+  const results = await pool(jobs, 4);
 
-  // Beide Portale liefern "neueste zuerst" – abwechselnd mischen, Reihenfolge merken (Sortierung "neu")
-  // dieselbe Anzeige nur einmal (Top-Anzeigen tauchen bei Kleinanzeigen auch in der normalen Liste auf)
+  // Je Portal zusammenfassen; bei mehreren Fahrzeugen mit Einzelergebnissen (parts)
+  const sources = wanted.map((sid) => {
+    const parts = results.filter((r) => r.sid === sid).map(({ listings: _, sid: __, ...r }) => r);
+    const ok = parts.filter((p) => p.ok);
+    return {
+      id: sid,
+      name: SOURCES[sid].name,
+      ok: ok.length > 0,
+      count: ok.reduce((a, p) => a + p.count, 0),
+      total: ok.reduce((a, p) => a + (p.total || 0), 0),
+      url: parts.length === 1 ? parts[0].url : undefined,
+      error: ok.length ? undefined : parts[0]?.error,
+      blocked: !ok.length && parts.every((p) => p.blocked),
+      ms: Math.max(0, ...parts.map((p) => p.ms)),
+      parts: parts.length > 1 ? parts : undefined,
+    };
+  });
+
+  // Portale liefern "neueste zuerst" – abwechselnd mischen, Reihenfolge merken (Sortierung "neu");
+  // dieselbe Anzeige nur einmal (Top-Anzeigen, oder ein Auto passt zu zwei gewählten Fahrzeugen)
   const ids = new Set();
   const mixed = interleave(results.map((r) => r.listings)).filter((l) => !ids.has(l.id) && ids.add(l.id));
   mixed.forEach((l, i) => { l.rank = i; });
-  // Marktpreis-Schätzung aus allen passenden Treffern (für die Bewertung)
-  const listings = marktpreise(applyFilters(mergeDuplicates(mixed), c));
+  const listings = applyFilters(mergeDuplicates(mixed), c);
+  // Marktpreis-Schätzung je Fahrzeug (Golf mit Golf vergleichen, nicht mit Octavia)
+  const groups = new Map();
+  for (const l of listings) groups.set(l.group, [...(groups.get(l.group) || []), l]);
+  for (const g of groups.values()) marktpreise(g);
   return {
     criteria: c,
     location: geo ? { label: geo.label, lat: geo.lat, lon: geo.lon, city: geo.city } : null,
-    sources: results.map(({ listings: _, ...r }) => r),
+    sources,
     listings,
     fetchedAt: new Date().toISOString(),
   };

@@ -327,6 +327,9 @@ Anzeigen **nebeneinander vergleichen** und als **Excel-Liste** herunterladen.
 | Autohero, pkw.de | nur als Link |
 
 **Funktionen**
+- **Mehrere Fahrzeuge** auf einmal (bis 8, auch markenübergreifend; Modell-Chips je Marke, BMW-/Mercedes-Baureihen
+  zusammengefasst), jedes wird je Portal einzeln abgefragt; Marktpreis-Schätzung je Fahrzeug; **Ausschlüsse** von
+  Marken und Modellen; Suche ohne Marke nur mit Filtern
 - Marke (Liste) und Modell (Freitext mit Vorschlägen); „Golf“ findet auch Golf Plus/Sportsvan, „3er“ alle 3xx-Modelle,
   „C-Klasse“ alle C 180, C 200 …; Ort/PLZ mit Umkreis oder ganz Deutschland
 - Filter: Preis, Erstzulassung, km, PS, Kraftstoff, Getriebe, Karosserie, nur privat, Wörter mit/ohne – werden an die

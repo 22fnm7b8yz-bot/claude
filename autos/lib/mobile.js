@@ -181,8 +181,8 @@ export function parse(html) {
 }
 
 export async function search(c, geo, { fetch = globalThis.fetch, signal } = {}) {
-  if (c.marke && !MAKE_IDS[c.marke]) throw new Error(`Marke ${markeName(c.marke)} ist für mobile.de nicht hinterlegt`);
-  if (!c.marke) throw new Error('Für mobile.de bitte eine Marke wählen');
+  if (c.marke && !MAKE_IDS[c.marke]) throw Object.assign(new Error(`Marke ${markeName(c.marke)} ist für mobile.de nicht hinterlegt`), { skip: true });
+  if (!c.marke) throw Object.assign(new Error('wird nur mit Marke abgefragt'), { skip: true });
   const want = markeName(c.marke);
   const all = [];
   const seenIds = new Set();

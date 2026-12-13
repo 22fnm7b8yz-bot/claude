@@ -9,6 +9,7 @@ import * as kleinanzeigen from '../autos/lib/kleinanzeigen.js';
 import * as mobile from '../autos/lib/mobile.js';
 import { bewerte, kurve, marktModell, marktpreise, erklaerung, BEREICHE, KURVEN } from '../autos/lib/bewertung.js';
 import { cleanListing, createMerkliste } from '../autos/lib/merkliste.js';
+import { parseFahrzeuge, isExcluded, matchesMake, containsModel as cm } from '../autos/lib/common.js';
 import { cleanUserData, createBenutzerDaten } from '../autos/lib/benutzer.js';
 import { exportXlsx } from '../autos/lib/export.js';
 import { runSearch, createServer } from '../autos/server.js';
@@ -28,7 +29,7 @@ const asListing = (o = {}) => ({
   price: { priceFormatted: `€ ${o.price ?? 7499}`, priceRaw: o.price ?? 7499 },
   url: `/angebote/volkswagen-golf-${o.id || '9ad94934-8f36-4a31-beb1-588b459eb8ed'}`,
   vehicle: {
-    make: 'Volkswagen', model: o.model || 'Golf', modelVersionInput: 'VII Variant Comfortline',
+    make: o.make || 'Volkswagen', model: o.model || 'Golf', modelVersionInput: 'VII Variant Comfortline',
     subtitle: 'Sitzheizung, Navi', offerType: 'U', transmission: 'Schaltgetriebe', fuel: 'Diesel',
     mileageInKm: '135.793 km', engineDisplacementInCCM: '1.968 cm³',
   },
@@ -229,7 +230,7 @@ test('AutoScout24: unbekanntes Modell → nur Marke suchen und selbst filtern', 
   assert.equal(urls.length, 2);
   assert.match(urls[1], /\/lst\/volkswagen\?/);
   assert.deepEqual(r.listings.map((l) => l.id), ['autoscout:a2']);
-  await assert.rejects(autoscout.search(crit({ modell: 'Golf' }), null, { fetch }), /Marke wählen/);
+  await assert.rejects(autoscout.search(crit({ modell: 'Golf' }), null, { fetch }), (e) => e.skip && /mit einer Marke/.test(e.message));
 });
 
 test('AutoScout24: Detailseite lesen', () => {
@@ -350,7 +351,7 @@ test('runSearch fragt beide Portale ab, mischt und fasst Dubletten zusammen', as
   assert.equal(d.listings.length, 2, 'gleiches Auto auf beiden Portalen nur einmal');
   assert.equal(d.listings[0].alsoOn[0].source, 'kleinanzeigen');
   assert.ok(d.listings.every((l, i) => l.rank != null && (i === 0 || l.rank > d.listings[i - 1].rank)));
-  await assert.rejects(runSearch(crit({}), ['autoscout']), /Marke/);
+  await assert.rejects(runSearch(crit({}), ['autoscout']), /mindestens einen Filter/);
 });
 
 test('runSearch: ein Portal fällt aus, das andere läuft weiter', async () => {
@@ -527,7 +528,7 @@ test('mobile.de: falsche Marke und Modell werden aussortiert', async () => {
   assert.deepEqual(r.listings.map((l) => l.id), ['mobile:401234567']);
   const wrong = async () => new Response(moPage([moAd({ title: 'Opel Astra', make: 'Opel' }), moAd({ id: 4, title: 'Opel Corsa', make: 'Opel' })]));
   await assert.rejects(mobile.search(crit({ marke: 'volkswagen', seiten: '1' }), null, { fetch: wrong }), /Marke passt nicht/);
-  await assert.rejects(mobile.search(crit({ modell: 'Golf' }), null, { fetch }), /Marke wählen/);
+  await assert.rejects(mobile.search(crit({ modell: 'Golf' }), null, { fetch }), (e) => e.skip);
 });
 
 test('runSearch: mobile.de gesperrt → Hinweis mit Link, die anderen Portale laufen', async () => {
@@ -642,4 +643,75 @@ test('Excel: Bewertung als Spalte und im Vergleich', () => {
   const s2 = unzipEntry(buf, 'xl/worksheets/sheet2.xml');
   assert.match(s2, /Preis im Marktvergleich \(35 %\)/);
   assert.match(s2, /s="9"><v>\d+<\/v>/, 'beste Punktzahl grün und als Zahl');
+});
+
+// ---------- Mehrere Fahrzeuge / Ausschlüsse ----------
+test('Fahrzeuge lesen: mehrere, Komma-Modelle, alte Adressen', () => {
+  const c = crit({ fz: 'volkswagen:Golf, Polo|skoda:Octavia|bmw:|unbekannt:Model 3|volkswagen:golf', ohneFz: 'fiat:|volkswagen:Polo' });
+  assert.deepEqual(c.fahrzeuge, [
+    { marke: 'volkswagen', modell: 'Golf' }, { marke: 'volkswagen', modell: 'Polo' }, { marke: 'skoda', modell: 'Octavia' },
+    { marke: 'bmw', modell: '' }, { marke: '', modell: 'Model 3' },
+  ]);
+  assert.equal(c.marke, 'volkswagen');
+  assert.equal(c.modell, 'Golf');
+  assert.deepEqual(c.ohneFz, [{ marke: 'fiat', modell: '' }, { marke: 'volkswagen', modell: 'Polo' }]);
+  assert.deepEqual(crit({ marke: 'bmw', modell: '3er' }).fahrzeuge, [{ marke: 'bmw', modell: '3er' }]);
+  assert.equal(parseFahrzeuge(Array.from({ length: 20 }, (_, i) => `:M${i}`).join('|')).length, 8);
+});
+
+test('Baureihen und Marken im Titel erkennen', () => {
+  assert.ok(cm('BMW 320d Touring', '3er') && cm('BMW M340i', '3er') && !cm('BMW 520d', '3er') && !cm('BMW X3 30d', '3er'));
+  assert.ok(cm('Mercedes ML 350', 'ML-Klasse') && cm('Mercedes-Benz C220d', 'C-Klasse') && !cm('Mercedes-Benz GLC 300', 'C-Klasse'));
+  assert.ok(matchesMake({ title: 'VW Golf 7' }, 'volkswagen'));
+  assert.ok(matchesMake({ title: 'Mercedes-Benz C 200' }, 'mercedes_benz'));
+  assert.ok(matchesMake({ title: 'Land Rover Defender' }, 'land_rover'));
+  assert.ok(!matchesMake({ title: 'Golf mit Smart Key' }, 'smart'));
+  assert.ok(matchesMake({ title: 'x', make: 'Fiat' }, 'fiat'));
+});
+
+test('Ausschlüsse: ganze Marke, Modell, Titel ohne Marke', () => {
+  const gti = { marke: 'volkswagen', modell: 'Golf GTI' };
+  assert.ok(isExcluded({ title: 'Fiat 500' }, { marke: 'fiat', modell: '' }));
+  assert.ok(isExcluded({ title: 'Golf 7 GTI Performance' }, gti), 'Titel ohne Marke: Modell reicht');
+  assert.ok(isExcluded({ title: 'VW Golf GTI' }, gti));
+  assert.ok(!isExcluded({ title: 'Peugeot 208 GTi Golf-Paket' }, gti), 'andere Marke im Titel');
+  assert.ok(!isExcluded({ title: 'VW Golf 7 TSI' }, gti));
+  const list = [{ title: 'Fiat Tipo', price: 5 }, { title: 'Opel Astra', price: 5 }, { title: 'VW Golf GTI', price: 5 }];
+  assert.deepEqual(applyFilters(list, crit({ ohneFz: 'fiat:|volkswagen:Golf GTI' })).map((l) => l.title), ['Opel Astra']);
+});
+
+test('runSearch: mehrere Fahrzeuge je Portal, gruppiert, mit Einzel-Links', async () => {
+  const urls = [];
+  const fetch = async (url) => {
+    const u = String(url);
+    urls.push(u);
+    if (u.includes('autoscout24.de/lst/volkswagen/golf')) return new Response(asPage([asListing({ id: 'g1' })], { numberOfPages: 1 }));
+    if (u.includes('autoscout24.de/lst/skoda/octavia')) return new Response(asPage([asListing({ id: 'o1', make: 'Skoda', model: 'Octavia' }), asListing({ id: 'g1' })], { numberOfPages: 1 }));
+    throw new Error(`unerwartet: ${u}`);
+  };
+  const d = await runSearch(crit({ fz: 'volkswagen:Golf|skoda:Octavia' }), ['autoscout'], { fetch });
+  const as = d.sources[0];
+  assert.equal(as.parts.length, 2);
+  assert.deepEqual(as.parts.map((p) => [p.label, p.ok, p.count]), [['Volkswagen Golf', true, 1], ['Škoda Octavia', true, 2]]);
+  assert.equal(as.count, 3);
+  assert.deepEqual(d.listings.map((l) => [l.id, l.group]), [['autoscout:g1', 'Volkswagen Golf'], ['autoscout:o1', 'Škoda Octavia']], 'doppelte Anzeige nur einmal');
+});
+
+test('runSearch: ohne Marke mit Filtern; mobile.de wird dann übersprungen', async () => {
+  const fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('autoscout24.de/lst?')) return new Response(asPage([asListing({ id: 'k1' }), asListing({ id: 'f1', make: 'Fiat', model: 'Tipo' })], { numberOfPages: 1 }));
+    throw new Error(`unerwartet: ${u}`);
+  };
+  const d = await runSearch(crit({ karosserie: 'kombi', ohneFz: 'fiat:' }), ['autoscout', 'mobile'], { fetch });
+  assert.deepEqual(d.listings.map((l) => l.id), ['autoscout:k1']);
+  const mo = d.sources.find((s) => s.id === 'mobile');
+  assert.equal(mo.blocked, true);
+  assert.match(mo.error, /nur mit Marke/);
+});
+
+test('AutoScout24: Modellpfad-Alternativen für Baureihen', () => {
+  assert.deepEqual(autoscout.modelSlugs('GLC-Klasse'), ['glc-klasse', 'glc', 'glc-class']);
+  assert.deepEqual(autoscout.modelSlugs('ML-Klasse'), ['ml-klasse', 'ml', 'm-klasse']);
+  assert.deepEqual(autoscout.modelSlugs('Golf'), ['golf']);
 });

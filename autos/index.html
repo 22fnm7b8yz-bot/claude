@@ -46,15 +46,17 @@
             <button type="button" class="link" id="reset">Zurücksetzen</button>
           </div>
 
-          <label class="field">
-            <span class="lbl">Marke</span>
-            <select name="marke" id="marke"><option value="">Alle Marken</option></select>
-          </label>
-          <label class="field search-field">
-            <span class="lbl">Modell</span>
-            <input name="modell" list="modelle" placeholder="z. B. Golf, 3er, C-Klasse" enterkeyhint="search">
+          <div class="field fahrzeuge">
+            <span class="lbl">Marke &amp; Modell <span class="muted">· mehrere möglich</span></span>
+            <div class="fz-list" id="fz-list"></div>
+            <select name="marke" id="marke" aria-label="Marke"><option value="">Alle Marken</option></select>
+            <div class="fz-add">
+              <input name="modell" list="modelle" placeholder="Modell (leer = alle)" aria-label="Modell" size="8" enterkeyhint="search">
+              <button type="button" class="tinted" id="fz-add" title="Weiteres Fahrzeug hinzufügen">＋ Weiteres</button>
+            </div>
             <datalist id="modelle"></datalist>
-          </label>
+            <div class="model-chips" id="model-chips" hidden></div>
+          </div>
           <div class="pair">
             <label class="field grow">
               <span class="lbl">Ort oder PLZ</span>
@@ -93,6 +95,16 @@
               <label class="field"><span class="lbl">Seiten je Portal</span>
                 <select name="seiten"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option></select>
               </label>
+            </div>
+            <div class="field ausschluss">
+              <span class="lbl">Ausschließen <span class="muted">· Marken oder Modelle</span></span>
+              <div class="fz-list ex" id="ex-list"></div>
+              <select id="ex-marke" aria-label="Marke ausschließen"><option value="">Marke wählen …</option></select>
+              <div class="fz-add">
+                <input id="ex-modell" list="ex-modelle" placeholder="Modell (leer = ganze Marke)" aria-label="Modell ausschließen">
+                <button type="button" class="tinted" id="ex-add">Ausschließen</button>
+              </div>
+              <datalist id="ex-modelle"></datalist>
             </div>
             <label class="field"><span class="lbl">Muss enthalten</span><input name="stichwort" placeholder="z. B. Anhängerkupplung, Navi"></label>
             <label class="field"><span class="lbl">Ohne Wörter</span><input name="ohne" placeholder="z. B. Unfall, Export"></label>
