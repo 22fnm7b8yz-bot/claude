@@ -1,0 +1,22 @@
+name: Autosuche
+version: "1.0.0"
+slug: autosuche
+description: Gebrauchtwagen von AutoScout24 und Kleinanzeigen suchen, vergleichen und als Excel-Liste speichern
+url: https://github.com/22fnm7b8yz-bot/claude/tree/main/autos
+arch:
+  - aarch64
+  - amd64
+  - armv7
+init: false
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8092
+panel_icon: mdi:car-search
+panel_title: Autosuche
+# Seitenleisten-Eintrag für alle Benutzer, nicht nur Administratoren
+panel_admin: false
+ports:
+  8092/tcp: null
+ports_description:
+  8092/tcp: Direkter Zugriff im Heimnetz ohne Home Assistant (optional, standardmäßig aus)

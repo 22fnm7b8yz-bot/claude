@@ -1,0 +1,8 @@
+{
+  "name": "autosuche",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Gebrauchtwagen von AutoScout24 und Kleinanzeigen suchen, vergleichen und als Excel-Liste speichern",
+  "scripts": { "start": "node server.js" }
+}

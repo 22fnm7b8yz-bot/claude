@@ -1,0 +1,10 @@
+{
+  "name": "Autosuche",
+  "short_name": "Autos",
+  "description": "Gebrauchtwagen von AutoScout24 und Kleinanzeigen suchen, vergleichen und als Excel-Liste speichern",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f2f2f7",
+  "theme_color": "#0f766e",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

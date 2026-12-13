@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Autosuche</title>
+  <meta name="description" content="Gebrauchtwagen von AutoScout24 und Kleinanzeigen auf einen Blick suchen, vergleichen und als Excel-Liste speichern">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Autosuche</h1>
+    <nav class="tabs" aria-label="Bereiche">
+      <a href="#suche" data-tab="suche">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+        <span>Suche</span>
+      </a>
+      <a href="#vergleich" data-tab="vergleich">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="7" height="16" rx="1.5"/><rect x="13.5" y="4" width="7" height="16" rx="1.5"/></svg>
+        <span>Vergleich</span><b id="cmp-count" class="pill"></b>
+      </a>
+      <a href="#merkliste" data-tab="merkliste">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>
+        <span>Merkliste</span><b id="fav-count" class="pill"></b>
+      </a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="tab-suche">
+      <form id="form" autocomplete="off">
+        <div class="group">
+          <div class="row">
+            <label class="field marke">
+              <span class="lbl">Marke</span>
+              <select name="marke" id="marke"><option value="">Alle Marken</option></select>
+            </label>
+            <label class="field grow search-field">
+              <span class="lbl">Modell</span>
+              <input name="modell" list="modelle" placeholder="z. B. Golf, 3er, C-Klasse, Model 3" enterkeyhint="search">
+              <datalist id="modelle"></datalist>
+            </label>
+          </div>
+          <div class="row">
+            <label class="field grow">
+              <span class="lbl">Ort oder PLZ <span class="muted">· leer = ganz Deutschland</span></span>
+              <input name="ort" placeholder="z. B. München, 50667" enterkeyhint="search">
+            </label>
+            <label class="field radius">
+              <span class="lbl">Umkreis</span>
+              <select name="radius">
+                <option value="10">10 km</option><option value="20">20 km</option><option value="50" selected>50 km</option>
+                <option value="100">100 km</option><option value="150">150 km</option><option value="200">200 km</option>
+              </select>
+            </label>
+          </div>
+          <div class="row quad">
+            <label class="field"><span class="lbl">Preis ab €</span><input name="preisMin" inputmode="numeric" placeholder="beliebig"></label>
+            <label class="field"><span class="lbl">Preis bis €</span><input name="preisMax" inputmode="numeric" placeholder="beliebig"></label>
+            <label class="field"><span class="lbl">Erstzulassung ab</span><input name="ezMin" inputmode="numeric" placeholder="Jahr"></label>
+            <label class="field"><span class="lbl">km bis</span><input name="kmMax" inputmode="numeric" placeholder="beliebig"></label>
+          </div>
+          <div class="chips-block" id="kraftstoff"></div>
+          <div class="chips-block" id="getriebe"></div>
+        </div>
+
+        <details class="group more">
+          <summary>Weitere Filter &amp; Portale</summary>
+          <div class="row quad">
+            <label class="field"><span class="lbl">Erstzulassung bis</span><input name="ezMax" inputmode="numeric" placeholder="Jahr"></label>
+            <label class="field"><span class="lbl">PS ab</span><input name="psMin" inputmode="numeric" placeholder="–"></label>
+            <label class="field"><span class="lbl">PS bis</span><input name="psMax" inputmode="numeric" placeholder="–"></label>
+            <label class="field"><span class="lbl">Ohne Wörter</span><input name="ohne" placeholder="z. B. Unfall, Export"></label>
+          </div>
+          <div class="row">
+            <label class="field grow"><span class="lbl">Muss enthalten</span><input name="stichwort" placeholder="z. B. Anhängerkupplung, Navi"></label>
+          </div>
+          <div class="row"><div class="chips-block" id="karosserie"></div></div>
+          <div class="list">
+            <label class="cell"><span>Nur private Anbieter</span><input type="checkbox" name="nurPrivat" value="1"></label>
+            <label class="cell"><span>Seiten je Portal<small>AutoScout24 20, Kleinanzeigen 25 Autos pro Seite</small></span>
+              <select name="seiten"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option></select>
+            </label>
+          </div>
+          <p class="list-title">Portale</p>
+          <div class="list" id="quellen"></div>
+        </details>
+
+        <div class="actions">
+          <button type="submit" class="primary" id="go">Suchen</button>
+          <button type="button" class="tinted" id="reset">Zurücksetzen</button>
+        </div>
+      </form>
+
+      <div id="status"></div>
+      <div id="toolbar" class="toolbar" hidden>
+        <input id="filter" type="search" placeholder="Treffer durchsuchen">
+        <select id="sort" aria-label="Sortierung">
+          <option value="neu">Neueste Inserate</option>
+          <option value="preis">Preis aufsteigend</option>
+          <option value="preis-ab">Preis absteigend</option>
+          <option value="km">Wenigste Kilometer</option>
+          <option value="ez">Jüngste Erstzulassung</option>
+          <option value="ps">Meiste PS</option>
+          <option value="entfernung">Nächste zuerst</option>
+          <option value="bewertung">Beste Preisbewertung</option>
+        </select>
+        <button type="button" class="tinted select-btn" data-select="suche">Auswählen</button>
+      </div>
+      <div id="results" class="grid"></div>
+      <div id="more-portals"></div>
+    </section>
+
+    <section id="tab-vergleich" hidden>
+      <div id="cmp"></div>
+    </section>
+
+    <section id="tab-merkliste" hidden>
+      <div class="toolbar" id="fav-toolbar" hidden>
+        <span class="muted small grow">Die Merkliste ist gemeinsam – alle sehen dieselben Einträge und Notizen.</span>
+        <button type="button" class="tinted select-btn" data-select="merkliste">Auswählen</button>
+      </div>
+      <div id="favs" class="grid"></div>
+    </section>
+  </main>
+
+  <footer class="muted small">
+    Daten von AutoScout24 und Kleinanzeigen, live abgefragt. Alle Angaben ohne Gewähr – Details immer in der Original-Anzeige prüfen.
+  </footer>
+
+  <!-- Aktionsleiste bei Mehrfachauswahl (wie die Werkzeugleiste in der iPhone-Fotos-App) -->
+  <div id="selbar" class="selbar" hidden>
+    <div class="selbar-top">
+      <button type="button" class="link" id="sel-all">Alle auswählen</button>
+      <b id="sel-count">0 ausgewählt</b>
+      <button type="button" class="link strong" id="sel-done">Fertig</button>
+    </div>
+    <div class="selbar-actions">
+      <button type="button" data-sel="excel">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9h17M3.5 14.5h17M9.5 4v16"/></svg>
+        <span>Excel</span>
+      </button>
+      <button type="button" data-sel="compare">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="7" height="16" rx="1.5"/><rect x="13.5" y="4" width="7" height="16" rx="1.5"/></svg>
+        <span>Vergleichen</span>
+      </button>
+      <button type="button" data-sel="share">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5"/><path d="M8 10H6.5A1.5 1.5 0 0 0 5 11.5v8A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-8a1.5 1.5 0 0 0-1.5-1.5H16"/></svg>
+        <span>Teilen</span>
+      </button>
+      <button type="button" data-sel="fav" data-scope="suche">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>
+        <span>Merken</span>
+      </button>
+      <button type="button" data-sel="unfav" data-scope="merkliste" class="danger">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.5h15M9.5 6.5V4.5h5v2M6.5 6.5l1 13.5h9l1-13.5M10 10.5v6M14 10.5v6"/></svg>
+        <span>Entfernen</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <dialog id="dialog"></dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
